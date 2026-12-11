@@ -722,6 +722,13 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 
 .link-btn:disabled { opacity: 0.5; }
 
+.ref-link {
+  color: var(--accent-dark);
+  text-decoration: none;
+  font-weight: 600;
+}
+.ref-link:hover { text-decoration: underline; }
+
 .hint.center { text-align: center; }
 .hint.tiny { font-size: 12px; opacity: 0.75; margin-top: 10px; }
 
