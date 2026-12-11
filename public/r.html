@@ -58,7 +58,12 @@
           <dt data-i18n="r.label.strung">穿線時間</dt><dd id="k-strung">—</dd>
           <dt data-i18n="r.label.job">第幾次</dt><dd id="k-job">—</dd>
         </dl>
-        <button class="btn ghost small restring-btn" type="button" id="restring-btn" hidden data-i18n="r.restring">再穿一次</button>
+        <div class="btn-row" id="restring-actions" hidden>
+          <button class="btn ghost small" type="button" id="restring-btn" data-i18n="r.restring">再穿一次</button>
+          <button class="btn ghost small" type="button" id="qr-btn" data-i18n="r.qrBtn">QR Code</button>
+          <button class="btn ghost small" type="button" id="link-btn" data-i18n="admin.copyLink">複製連結</button>
+        </div>
+        <div class="msg" id="share-msg"></div>
         <div class="owner-row">
           <span id="k-owner">—</span>
           <button class="link-btn" type="button" id="claim-btn" data-i18n="r.claim.btnLogin">登入並認領</button>
@@ -164,6 +169,19 @@
     <p class="foot" data-i18n="r.foot">資料保存在這支球拍的檔案裡</p>
   </main>
 
+  <div class="modal" id="qr-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true">
+      <h3 class="modal-title" data-i18n="r.qrTitle">這支球拍的 QR Code</h3>
+      <img class="qr" id="qr-modal-img" alt="QR" />
+      <div class="mono" id="qr-modal-url"></div>
+      <div class="msg" id="qr-modal-msg"></div>
+      <div class="btn-row">
+        <button class="btn ghost small" type="button" id="qr-copy-link" data-i18n="admin.copyLink">複製連結</button>
+        <button class="btn ghost small" type="button" id="qr-close" data-i18n="r.qrClose">關閉</button>
+      </div>
+    </div>
+  </div>
+
   <footer class="site-foot">
     <div>Licensed © 2026 by Andy</div>
     <div>Tel: <a href="tel:+85265586847">+852 65586847</a></div>
@@ -193,6 +211,16 @@
     const stepValueEl = document.getElementById('step-value');
     const claimBtn = document.getElementById('claim-btn');
     const claimMsg = document.getElementById('claim-msg');
+    const actionsRow = document.getElementById('restring-actions');
+    const qrBtn = document.getElementById('qr-btn');
+    const linkBtn = document.getElementById('link-btn');
+    const shareMsg = document.getElementById('share-msg');
+    const qrModal = document.getElementById('qr-modal');
+    const qrModalImg = document.getElementById('qr-modal-img');
+    const qrModalUrl = document.getElementById('qr-modal-url');
+    const qrCopyLink = document.getElementById('qr-copy-link');
+    const qrClose = document.getElementById('qr-close');
+    const scanUrl = `${location.origin}/r/${uuid}`;
 
     let me = { logged_in: false };
     let current = null;
@@ -510,15 +538,15 @@
       const pending = r.status === 'pending';
       document.getElementById('pending-notice').hidden = !pending;
       document.getElementById('log-form').hidden = pending;
-      if (pending) restringBtn.hidden = true;
+      if (pending) actionsRow.hidden = true;
 
       renderJobs(data);
       renderLogs(data.logs || []);
       renderAdvice(data);
 
-      // 穿线师这台装置存过口令，或已用穿线师账号登入，才显示「再穿一次」，客户看不到
+      // 穿线师这台装置存过口令，或已用穿线师账号登入，才显示「再穿一次 / QR / 複製連結」，客户看不到
       if (sessionStorage.getItem('rl_admin_token') || me.is_stringer) {
-        restringBtn.hidden = false;
+        actionsRow.hidden = false;
         restringBtn.onclick = () => { location.href = `/?racket=${encodeURIComponent(r.uuid)}`; };
       }
 
@@ -719,12 +747,23 @@
         + brands.map((b) => `<option value="${escapeHtml(b)}">${escapeHtml(b)}</option>`).join('');
     }
 
+    function normalizeStringName(name) {
+      return String(name || '')
+        .toLowerCase()
+        .replace(/\s+\d+(\.\d+)?\s*$/, '')   // 去掉尾部线径，如 "RPM Blast 1.25"
+        .replace(/\s+1[56]l\s*$/, '')        // 去掉 16L / 15L 线径后缀
+        .trim();
+    }
+
     function findReference() {
       const name = current && current.racket ? (current.racket.main_model || '') : '';
       if (!name || !recStrings.length) return null;
-      const lower = name.toLowerCase();
-      return recStrings.find((s) => s.name.toLowerCase() === lower)
-        || recStrings.find((s) => s.name.toLowerCase().includes(lower) || lower.includes(s.name.toLowerCase()))
+      const target = normalizeStringName(name);
+      return recStrings.find((s) => normalizeStringName(s.name) === target)
+        || recStrings.find((s) => {
+          const other = normalizeStringName(s.name);
+          return other.includes(target) || target.includes(other);
+        })
         || null;
     }
 
@@ -740,10 +779,11 @@
         s.material ? escapeHtml(s.material) : '',
         s.gauge ? `${Number(s.gauge).toFixed(2)} mm` : '',
       ].filter(Boolean).join(' · ');
+      const href = `/catalog?keyword=${encodeURIComponent(s.name)}`;
       return `
         <div class="search-item">
           <div class="search-head">
-            <strong>${escapeHtml(s.name)}</strong>
+            <a class="link-btn" href="${href}" target="_blank" rel="noopener">${escapeHtml(s.name)}</a>
             ${s.material ? `<span class="badge">${escapeHtml(s.material)}</span>` : ''}
           </div>
           ${meta ? `<div class="search-meta">${meta}</div>` : ''}
@@ -825,6 +865,45 @@
     recSimilar.addEventListener('click', findSimilar);
 
     renderDuration();
+    async function copyShareText(text, msgEl) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showMessage(msgEl, t('msg.copied', { label: t('admin.scanUrl') }), 'ok');
+      } catch {
+        showMessage(msgEl, t('msg.copyFail'), 'error');
+      }
+      setTimeout(() => hideMessage(msgEl), 2500);
+    }
+
+    async function openQrModal() {
+      qrModalUrl.textContent = scanUrl;
+      qrModal.hidden = false;
+      const qrMsg = document.getElementById('qr-modal-msg');
+      hideMessage(qrMsg);
+      try {
+        const res = await api(`/api/qrcode?uuid=${encodeURIComponent(uuid)}`);
+        if (res.ok) {
+          qrModalImg.src = res.data.data_url;
+        } else {
+          qrModalImg.removeAttribute('src');
+          showMessage(qrMsg, errText(res.data));
+        }
+      } catch {
+        qrModalImg.removeAttribute('src');
+      }
+    }
+
+    function closeQrModal() {
+      qrModal.hidden = true;
+    }
+
+    linkBtn.addEventListener('click', () => copyShareText(scanUrl, shareMsg));
+    qrBtn.addEventListener('click', openQrModal);
+    qrCopyLink.addEventListener('click', () => copyShareText(scanUrl, document.getElementById('qr-modal-msg')));
+    qrClose.addEventListener('click', closeQrModal);
+    qrModal.addEventListener('click', (event) => { if (event.target === qrModal) closeQrModal(); });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !qrModal.hidden) closeQrModal(); });
+
     renderChips();
     buildSliderRows();
     bindSliders();

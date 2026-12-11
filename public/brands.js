@@ -1,56 +1,9 @@
 /**
- * 线型号的建议项和品牌控件。
+ * 品牌控件与线型号 datalist。
  *
  * 全部是「建议值」而不是约束：品牌下拉最后一项是「其他品牌…」，选中后可以自己输入；
- * 线型号输入框带 datalist，既能选常用型号，也能直接手打新型号。
- * 品牌来自数据库；历史线型号建议仍可自由输入。
+ * 线型号输入框带 datalist，选项来自数据库线库（/api/catalog/strings），也能直接手打新型号。
  */
-
-// 常用线型号，仅作输入建议（datalist）
-const STRING_MODELS = [
-  'ALU Power 1.25',
-  'ALU Power 1.30',
-  'ALU Power Rough 1.25',
-  'ALU Power Soft 1.25',
-  '4G 1.25',
-  '4G Soft 1.25',
-  'Element 1.25',
-  'RPM Blast 1.20',
-  'RPM Blast 1.25',
-  'RPM Blast 1.30',
-  'RPM Blast Rough 1.25',
-  'RPM Team 1.25',
-  'X-One Biphase 1.24',
-  'Xcel 1.25',
-  'Natural Gut VS 1.30',
-  'Tour Bite 1.20',
-  'Tour Bite 1.25',
-  'Tour Bite Soft 1.25',
-  'Hyper-G 1.15',
-  'Hyper-G 1.20',
-  'Hyper-G 1.25',
-  'Confidential 1.25',
-  'NXT 1.24',
-  'Sensation 1.30',
-  'Champion’s Choice',
-  'Poly Tour Pro 1.25',
-  'Poly Tour Spin 1.25',
-  'Poly Tour Rev 1.25',
-  'Rexis Speed 1.25',
-  'Velocity MLT 1.25',
-  'Black Code 1.24',
-  'Multifeel 1.25',
-  'NRG2 1.32',
-  'Synthetic Gut 1.30',
-  'Pro Hurricane 1.25',
-  'Max Power 1.25',
-  'Pro Line II 1.25',
-  'Cyclone 1.25',
-  'V-Torque 1.25',
-  'MSV Focus Hex 1.23',
-  'Signum Pro Poly Plasma 1.23',
-  'Taan 5600 1.15'
-];
 
 /**
  * 生成「品牌下拉 + 其他品牌手输」的组合控件。

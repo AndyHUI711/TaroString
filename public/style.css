@@ -305,6 +305,34 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
   padding: 8px;
 }
 
+/* 二维码弹窗 */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(31, 29, 26, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 100;
+}
+
+.modal[hidden] { display: none; }
+
+.modal-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 22px;
+  width: 100%;
+  max-width: 320px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  text-align: center;
+}
+
+.modal-title { font-size: 16px; margin: 0 0 12px; }
+
+.modal-card .btn-row { justify-content: center; }
+
 .list { display: flex; flex-direction: column; }
 
 .log {

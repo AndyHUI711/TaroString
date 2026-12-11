@@ -463,7 +463,7 @@ npx wrangler d1 execute racket-logger --remote --file=./migrations/003_string_jo
 
 提交走 `POST /api/rackets/:uuid/jobs`：球拍码不变，`string_jobs` 加一条，旧的 `is_current` 归零。结果页显示的仍然是同一张二维码（同一个链接），所以不用重新打印贴纸。
 
-> 「再穿一次」按钮只在**存过后台口令的那台装置**上出现（`sessionStorage`），客户手机上看不到。
+> 「再穿一次 / QR Code / 複製連結」这一排按钮只在**存过后台口令的那台装置**上出现（`sessionStorage`），客户手机上看不到。QR 按钮弹窗展示这支拍的二维码与扫码链接，复制链接直接写入剪贴板。
 
 **② `/list` 所有球拍（穿线师的档案室）**
 

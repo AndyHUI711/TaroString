@@ -391,4 +391,8 @@ compareClear.addEventListener('click', () => {
 
 updateCompareTray();
 
+// 从球拍页「找类似 / 推荐」跳过来时，?keyword= 预填关键词并直接搜
+const initKeyword = new URLSearchParams(location.search).get('keyword') || '';
+if (initKeyword) searchKeyword.value = initKeyword;
+
 loadAllStrings().then(loadIdentity).then(runSearch);

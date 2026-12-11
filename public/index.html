@@ -224,8 +224,8 @@
 
     strungDateInput.value = todayLocal();
 
-    attachDatalist('main-string', 'string-models', STRING_MODELS);
-    attachDatalist('cross-string', 'string-models', STRING_MODELS);
+    attachDatalist('main-string', 'string-models', []);
+    attachDatalist('cross-string', 'string-models', []);
 
     const racketBrand = createBrandField({
       brands: [],
@@ -250,16 +250,19 @@
 
     async function loadCatalog() {
       try {
-        const res = await api('/api/catalog');
-        if (!res.ok) {
-          showMessage(document.getElementById('catalog-msg'), errText(res.data));
-          return;
+        const [catRes, stringsRes] = await Promise.all([
+          api('/api/catalog'),
+          api('/api/catalog/strings', { method: 'POST', body: JSON.stringify({ keyword: '', limit: 2000 }) }),
+        ]);
+        if (catRes.ok) {
+          racketBrand.setBrands(catRes.data.brands.filter((brand) => brand.kind === 'racket').map((brand) => brand.name));
+          const stringBrands = catRes.data.brands.filter((brand) => brand.kind === 'string').map((brand) => brand.name);
+          mainBrand.setBrands(stringBrands);
+          crossBrand.setBrands(stringBrands);
         }
-        racketBrand.setBrands(res.data.brands.filter((brand) => brand.kind === 'racket').map((brand) => brand.name));
-        const stringBrands = res.data.brands.filter((brand) => brand.kind === 'string').map((brand) => brand.name);
-        mainBrand.setBrands(stringBrands);
-        crossBrand.setBrands(stringBrands);
-        const models = [...new Set([...STRING_MODELS, ...res.data.models.map((model) => model.name)])];
+        const models = stringsRes.ok
+          ? [...new Set((stringsRes.data.strings || []).map((s) => s.name))].sort((a, b) => a.localeCompare(b))
+          : [];
         attachDatalist('main-string', 'string-models', models);
         attachDatalist('cross-string', 'string-models', models);
       } catch {
