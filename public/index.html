@@ -227,6 +227,24 @@
     attachDatalist('main-string', 'string-models', []);
     attachDatalist('cross-string', 'string-models', []);
 
+    /**
+     * 线库整条名字首词是品牌（如 "Wilson ALU Power 1.25"）。
+     * 仅当选中值与线库某个选项完全一致时，才把首词填进品牌框，型号框只留剩余部分；
+     * 手打的自由文本不拆分，避免多词品牌被误拆。
+     */
+    function splitStringChoice(input, brandField) {
+      const raw = input.value.trim();
+      if (!raw) return;
+      const list = document.getElementById('string-models');
+      const inCatalog = list && [...list.options].some((o) => o.value === raw);
+      if (!inCatalog) return;
+      const parts = raw.split(/\s+/);
+      if (parts.length < 2) return;
+      const brand = parts.shift();
+      brandField.set(brand);
+      input.value = parts.join(' ');
+    }
+
     const racketBrand = createBrandField({
       brands: [],
       placeholder: t('admin.brandPh'),
@@ -247,6 +265,11 @@
       otherLabel: t('admin.brandOther'),
     });
     document.getElementById('cross-brand-host').appendChild(crossBrand.element);
+
+    document.getElementById('main-string').addEventListener('change', () =>
+      splitStringChoice(document.getElementById('main-string'), mainBrand));
+    document.getElementById('cross-string').addEventListener('change', () =>
+      splitStringChoice(document.getElementById('cross-string'), crossBrand));
 
     async function loadCatalog() {
       try {
@@ -515,7 +538,7 @@
         const modelName = restringRacket
           ? [restringRacket.racket_brand, restringRacket.racket_model].filter(Boolean).join(' ')
           : model;
-        const label = isHybrid ? `${modelName} · ${mainString} / ${crossString}` : `${modelName} · ${mainString}`;
+        const label = differentLine ? `${modelName} · ${mainString} / ${crossString}` : `${modelName} · ${mainString}`;
         rememberRacket(created.data.uuid, label);
 
         // 预约待穿：只入待穿清单，不生成完成二维码

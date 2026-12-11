@@ -98,6 +98,31 @@ CREATE TABLE IF NOT EXISTS string_models (
   UNIQUE (brand_id, name)
 );
 
+CREATE TABLE IF NOT EXISTS string_performance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  material TEXT,
+  gauge REAL,
+  test_lbs REAL,
+  stiffness REAL,
+  comfort INTEGER,
+  tension_loss REAL,
+  tension_retention INTEGER,
+  energy_return REAL,
+  power INTEGER,
+  spin_potential REAL,
+  spin INTEGER,
+  s2s_cof REAL,
+  ss_cof_rating INTEGER,
+  s2b_cof REAL,
+  sb_cof_rating INTEGER,
+  feel INTEGER,
+  control_v2 INTEGER,
+  overall INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_perf_name ON string_performance(name);
+
 INSERT OR IGNORE INTO brands (kind, name) VALUES
   ('racket', 'Yonex'), ('racket', 'Babolat'), ('racket', 'Wilson'),
   ('racket', 'HEAD'), ('racket', 'Prince'), ('racket', 'Tecnifibre'),

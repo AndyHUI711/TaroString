@@ -92,7 +92,12 @@ function attachDatalist(inputId, listId, values) {
     list.id = listId;
     document.body.appendChild(list);
   }
-  list.innerHTML = values.map((item) => `<option value="${escapeHtml(item)}"></option>`).join('');
+  // 选项首词是品牌：value 保留整条（选中后由工作台拆到品牌框），下拉文本只显示型号部分
+  list.innerHTML = values.map((item) => {
+    const parts = item.split(/\s+/);
+    const label = parts.length > 1 ? parts.slice(1).join(' ') : item;
+    return `<option value="${escapeHtml(item)}">${escapeHtml(label)}</option>`;
+  }).join('');
 
   const input = document.getElementById(inputId);
   if (input) input.setAttribute('list', listId);
