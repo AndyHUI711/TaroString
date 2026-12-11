@@ -700,7 +700,11 @@
       if (value === null || value === undefined) return '—';
       const n = Number(value);
       if (!Number.isFinite(n) || n < 1 || n > 5) return '—';
-      return '★'.repeat(n) + '☆'.repeat(5 - n);
+      const pct = (n / 5) * 100;
+      return `<span class="star-stars" role="img" aria-label="${n}/5">` +
+        `<span class="star-bg">☆☆☆☆☆</span>` +
+        `<span class="star-fg" style="width:${pct}%">★★★★★</span>` +
+        `</span>`;
     }
 
     function recStarRow(label, value) {

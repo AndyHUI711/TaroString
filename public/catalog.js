@@ -19,10 +19,25 @@ const compareCount = document.getElementById('compare-count');
 const compareGo = document.getElementById('compare-go');
 const compareClear = document.getElementById('compare-clear');
 const compareSection = document.getElementById('compare-section');
-const compareTable = document.getElementById('compare-table');
+const compareRadar = document.getElementById('compare-radar');
+const compareLegend = document.getElementById('compare-legend');
+const compareSpec = document.getElementById('compare-spec');
 
 const MAX_COMPARE = 4;
 const selected = new Map();
+
+// 雷達圖軸（1–5 評分，越大越好；順時針排列）
+const RADAR_AXES = [
+  { key: 'comfort', label: 'search.comfort' },
+  { key: 'tension_retention', label: 'search.tensionRetention' },
+  { key: 'control_v2', label: 'search.control' },
+  { key: 'power', label: 'search.power' },
+  { key: 'feel', label: 'search.feel' },
+  { key: 'overall', label: 'search.overall' },
+  { key: 'spin', label: 'search.spin' },
+];
+// 最多 4 條對比線，各分配一種顏色
+const CMP_COLORS = ['#9a6b3f', '#3f7d8c', '#8c5a7d', '#6b8c3f'];
 
 const STAR_FIELDS = [
   { key: 'comfort', label: 'search.comfort' },
@@ -78,7 +93,11 @@ function stars(value) {
   if (value === null || value === undefined) return '—';
   const n = Number(value);
   if (!Number.isFinite(n) || n < 1 || n > 5) return '—';
-  return '★'.repeat(n) + '☆'.repeat(5 - n);
+  const pct = (n / 5) * 100;
+  return `<span class="star-stars" role="img" aria-label="${n}/5">` +
+    `<span class="star-bg">☆☆☆☆☆</span>` +
+    `<span class="star-fg" style="width:${pct}%">★★★★★</span>` +
+    `</span>`;
 }
 
 function starRow(label, value) {
@@ -297,21 +316,15 @@ stringForm.addEventListener('submit', async (event) => {
 
 /* -------------------- 比較球線 -------------------- */
 
-const CMP_ROWS = [
+const SPEC_ROWS = [
   { label: 'catalog.material', type: 'text', get: (s) => s.material },
   { label: 'search.gauge', type: 'num', get: (s) => s.gauge, fmt: (v) => `${Number(v).toFixed(2)} mm` },
   { label: 'search.testLbs', type: 'num', get: (s) => s.test_lbs, fmt: (v) => `${Number(v).toFixed(0)} lbs` },
   { label: 'search.stiffness', type: 'num', get: (s) => s.stiffness, fmt: (v) => Number(v).toFixed(1) },
-  { label: 'search.comfort', type: 'star', get: (s) => s.comfort, best: 'max' },
-  { label: 'search.tensionRetention', type: 'star', get: (s) => s.tension_retention, best: 'max' },
-  { label: 'search.power', type: 'star', get: (s) => s.power, best: 'max' },
-  { label: 'search.spin', type: 'star', get: (s) => s.spin, best: 'max' },
-  { label: 'search.feel', type: 'star', get: (s) => s.feel, best: 'max' },
-  { label: 'search.control', type: 'star', get: (s) => s.control_v2, best: 'max' },
-  { label: 'search.overall', type: 'star', get: (s) => s.overall, best: 'max' },
-  { label: 'search.tensionLoss', type: 'num', get: (s) => s.tension_loss, fmt: (v) => `${Number(v).toFixed(1)}%`, best: 'min' },
-  { label: 'search.energyReturn', type: 'num', get: (s) => s.energy_return, fmt: (v) => `${Number(v).toFixed(1)}%`, best: 'max' },
-  { label: 'search.spinPotential', type: 'num', get: (s) => s.spin_potential, fmt: (v) => Number(v).toFixed(1), best: 'max' },
+  { label: 'search.tensionRetention', type: 'star', get: (s) => s.tension_retention },
+  { label: 'search.tensionLoss', type: 'num', get: (s) => s.tension_loss, fmt: (v) => `${Number(v).toFixed(1)}%` },
+  { label: 'search.energyReturn', type: 'num', get: (s) => s.energy_return, fmt: (v) => `${Number(v).toFixed(1)}%` },
+  { label: 'search.spinPotential', type: 'num', get: (s) => s.spin_potential, fmt: (v) => Number(v).toFixed(1) },
   { label: 'search.s2sCOF', type: 'num', get: (s) => s.s2s_cof, fmt: (v) => Number(v).toFixed(3) },
   { label: 'search.s2bCOF', type: 'num', get: (s) => s.s2b_cof, fmt: (v) => Number(v).toFixed(3) },
 ];
@@ -323,33 +336,79 @@ function updateCompareTray() {
   compareGo.disabled = n < 2;
 }
 
+function radarPoint(cx, cy, R, angle, value) {
+  const v = Math.min(5, Math.max(0, Number(value) || 0));
+  const r = (R * v) / 5;
+  return [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+}
+
 function renderCompare() {
   const items = [...selected.values()];
   if (items.length < 2) return;
+
+  // ---- 雷達圖 ----
+  const N = RADAR_AXES.length;
+  const cx = 180, cy = 162, R = 108;
+  const angles = RADAR_AXES.map((_, i) => -Math.PI / 2 + (i * 2 * Math.PI) / N);
+
+  let grid = '';
+  for (let ring = 1; ring <= 5; ring += 1) {
+    const r = (R * ring) / 5;
+    const pts = angles.map((a) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`).join(' ');
+    grid += `<polygon points="${pts}" fill="none" stroke="var(--line)" stroke-width="1"/>`;
+  }
+
+  let axes = '';
+  RADAR_AXES.forEach((axis, i) => {
+    const a = angles[i];
+    const x = cx + R * Math.cos(a);
+    const y = cy + R * Math.sin(a);
+    axes += `<line x1="${cx}" y1="${cy}" x2="${x}" y2="${y}" stroke="var(--line)" stroke-width="1"/>`;
+    const lx = cx + (R + 24) * Math.cos(a);
+    const ly = cy + (R + 24) * Math.sin(a);
+    const anchor = Math.cos(a) > 0.3 ? 'start' : Math.cos(a) < -0.3 ? 'end' : 'middle';
+    axes += `<text x="${lx}" y="${ly}" text-anchor="${anchor}" dominant-baseline="middle" class="cmp-radar-label">${escapeHtml(t(axis.label))}</text>`;
+  });
+
+  let polygons = '';
+  items.forEach((s, idx) => {
+    const color = CMP_COLORS[idx % CMP_COLORS.length];
+    const pts = RADAR_AXES.map((axis, i) => {
+      const [px, py] = radarPoint(cx, cy, R, angles[i], s[axis.key]);
+      return `${px},${py}`;
+    }).join(' ');
+    polygons += `<polygon points="${pts}" fill="${color}" fill-opacity="0.12" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>`;
+    RADAR_AXES.forEach((axis, i) => {
+      const [px, py] = radarPoint(cx, cy, R, angles[i], s[axis.key]);
+      polygons += `<circle cx="${px}" cy="${py}" r="3" fill="${color}"/>`;
+    });
+  });
+
+  compareRadar.innerHTML =
+    `<svg viewBox="0 0 360 324" class="cmp-radar-svg" role="img" aria-label="radar chart">` +
+    `${grid}${axes}${polygons}</svg>`;
+
+  compareLegend.innerHTML = items.map((s, idx) => {
+    const color = CMP_COLORS[idx % CMP_COLORS.length];
+    return `<span class="cmp-legend-item"><span class="cmp-legend-dot" style="background:${color}"></span>${escapeHtml(s.name)}</span>`;
+  }).join('');
+
+  // ---- 規格表 ----
   const head = `<tr><th class="cmp-rowlabel"></th>${items.map((s) => `<th>${escapeHtml(s.name)}</th>`).join('')}</tr>`;
-  const body = CMP_ROWS.map((row) => {
-    const values = items.map(row.get);
-    const nums = values
-      .filter((v) => v !== null && v !== undefined && v !== '')
-      .map(Number)
-      .filter((v) => Number.isFinite(v));
-    let bestValue = null;
-    if (row.best === 'max' && nums.length) bestValue = Math.max(...nums);
-    if (row.best === 'min' && nums.length) bestValue = Math.min(...nums);
-    const cells = items.map((s, i) => {
-      const v = values[i];
+  const body = SPEC_ROWS.map((row) => {
+    const cells = items.map((s) => {
+      const v = row.get(s);
       const empty = v === null || v === undefined || v === '';
       let content;
       if (empty) content = '—';
       else if (row.type === 'star') content = stars(v);
       else if (row.type === 'num') content = row.fmt ? row.fmt(v) : String(v);
       else content = escapeHtml(String(v));
-      const isBest = !empty && bestValue !== null && Number(v) === bestValue;
-      return `<td class="${isBest ? 'cmp-best' : ''}">${content}</td>`;
+      return `<td>${content}</td>`;
     }).join('');
     return `<tr><th class="cmp-rowlabel">${escapeHtml(t(row.label))}</th>${cells}</tr>`;
   }).join('');
-  compareTable.innerHTML = `<table class="cmp-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+  compareSpec.innerHTML = `<table class="cmp-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 
 searchList.addEventListener('change', (event) => {
@@ -385,7 +444,9 @@ compareClear.addEventListener('click', () => {
   selected.clear();
   searchList.querySelectorAll('[data-cmp-name]').forEach((box) => { box.checked = false; });
   compareSection.hidden = true;
-  compareTable.innerHTML = '';
+  compareRadar.innerHTML = '';
+  compareLegend.innerHTML = '';
+  compareSpec.innerHTML = '';
   updateCompareTray();
 });
 

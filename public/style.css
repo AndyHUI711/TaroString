@@ -931,6 +931,12 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 .star-label { color: var(--ink-soft); }
 .star-value { color: var(--accent-dark); letter-spacing: 1px; }
 
+/* 双层星：底行灰☆，顶行金★按评分宽度裁剪，支持 0.5 半星 */
+.star-stars { position: relative; display: inline-block; letter-spacing: 1px; }
+.star-bg, .star-fg { letter-spacing: 1px; white-space: nowrap; }
+.star-bg { color: var(--line); }
+.star-fg { position: absolute; left: 0; top: 0; overflow: hidden; }
+
 /* hidden 属性优先：.notice / .stat-strip 等带 display 的类会盖掉它 */
 [hidden] { display: none !important; }
 
@@ -993,7 +999,6 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 .cmp-tray-count { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .cmp-tray-actions { display: flex; gap: 8px; }
 
-.cmp-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .cmp-table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
 .cmp-table th,
 .cmp-table td {
@@ -1010,11 +1015,15 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
   color: var(--ink);
 }
 .cmp-table .cmp-rowlabel { font-weight: 500; color: var(--ink-soft); }
-.cmp-table td.cmp-best {
-  color: var(--ok);
-  font-weight: 700;
-  background: #eff7f2;
-}
+
+/* 雷達圖比較 */
+.cmp-radar { display: flex; justify-content: center; margin: 8px 0; }
+.cmp-radar-svg { width: 100%; max-width: 420px; height: auto; }
+.cmp-radar-label { font-size: 12px; fill: var(--ink-soft); }
+.cmp-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: center; margin: 8px 0; }
+.cmp-legend-item { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink); }
+.cmp-legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cmp-spec { overflow-x: auto; margin-top: 12px; -webkit-overflow-scrolling: touch; }
 
 /* AI 選線建議結果 */
 .rec-results { margin-top: 12px; }
