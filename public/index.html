@@ -109,9 +109,18 @@
         </div>
       </div>
 
-      <button class="btn" type="submit" id="create-btn" data-i18n="admin.submit" style="margin-top:8px">產生 QR Code</button>
+      <div class="btn-row" style="margin-top:8px">
+        <button class="btn ghost" type="button" id="book-btn" data-i18n="admin.bookSubmit">存為預約（待穿）</button>
+        <button class="btn" type="submit" id="create-btn" data-i18n="admin.doneSubmit">完成穿線</button>
+      </div>
       <div class="msg" id="create-msg"></div>
     </form>
+
+    <section class="card" id="pending-card" hidden>
+      <h2 data-i18n="admin.pendingTitle">待穿預約</h2>
+      <p class="hint" data-i18n="admin.pendingHint">先登記客戶要的線與磅數；穿完按「標記完成」，完成時間會按當下記錄。</p>
+      <div class="list" id="pending-list"></div>
+    </section>
 
     <section class="card" id="result" hidden>
       <h2 data-i18n="admin.resultTitle">這支球拍已登記</h2>
@@ -168,7 +177,10 @@
     const copyMsg = document.getElementById('copy-msg');
     const whoRow = document.getElementById('who-row');
     const tokenField = document.getElementById('admin-token-field');
+    const pendingCard = document.getElementById('pending-card');
+    const pendingList = document.getElementById('pending-list');
     let me = { logged_in: false, is_stringer: false };
+    let pendingMode = false;
 
     const pageTitle = document.getElementById('page-title');
     const pageLead = document.getElementById('page-lead');
@@ -271,6 +283,12 @@
       crossBlock.hidden = !hybridInput.checked;
     });
 
+    // 「存为预约」：先记参数，状态 pending，不出二维码；完成走「完成穿线」或待穿清单
+    document.getElementById('book-btn').addEventListener('click', () => {
+      pendingMode = true;
+      form.requestSubmit();
+    });
+
     function renderRecent() {
       const list = listLocalRackets();
       if (!list.length) {
@@ -287,6 +305,72 @@
           <div class="item-meta">${item.uuid.slice(0, 8)}…${item.savedAt ? ' · ' + fmtDate(item.savedAt) : ''}</div>
         </a>`).join('');
     }
+
+    /** 一支拍的线参数描述（主线 / 横线） */
+    function pendingLineText(r) {
+      const main = lineText({ brand: r.main_brand, model: r.main_model, tension: r.main_tension });
+      if (!r.cross_model) return main;
+      const cross = lineText({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension });
+      return t('meta.mainCross', { main, cross });
+    }
+
+    /** 拉取待穿预约清单（复用穿线师总览接口） */
+    async function loadPending() {
+      try {
+        const payload = {};
+        if (!me.is_stringer) payload.admin_token = tokenInput.value.trim();
+        const res = await api('/api/rackets/list', { method: 'POST', body: JSON.stringify(payload) });
+        if (!res.ok) return;
+        const pending = (res.data.rackets || []).filter((r) => r.status === 'pending');
+        pendingCard.hidden = pending.length === 0;
+        pendingList.innerHTML = pending.map((r) => {
+          const jobs = res.data.jobs_by_racket[r.uuid] || [];
+          const job = jobs.find((j) => j.status === 'pending') || jobs[0];
+          const jobId = job ? job.id : '';
+          const title = [r.racket_brand, r.racket_model].filter(Boolean).join(' ') || r.uuid.slice(0, 8);
+          return `
+            <div class="item">
+              <div class="item-title">
+                <strong>${escapeHtml(title)}</strong>
+                <span class="badge wait">${escapeHtml(t('r.pending'))}</span>
+              </div>
+              <div class="item-meta">${escapeHtml(pendingLineText(r))}</div>
+              <div class="btn-row">
+                <button class="btn ghost small" type="button" data-complete data-uuid="${escapeHtml(r.uuid)}" data-job="${jobId}">${escapeHtml(t('admin.complete'))}</button>
+                <a class="btn ghost small" href="/r/${encodeURIComponent(r.uuid)}" data-i18n="list.open">${escapeHtml(t('list.open'))}</a>
+              </div>
+            </div>`;
+        }).join('');
+      } catch {
+        /* 网络问题不打断工作台 */
+      }
+    }
+
+    pendingList.addEventListener('click', async (event) => {
+      const btn = event.target.closest('[data-complete]');
+      if (!btn) return;
+      btn.disabled = true;
+      hideMessage(msg);
+      try {
+        const body = {};
+        if (!me.is_stringer) body.admin_token = tokenInput.value.trim();
+        const res = await api(`/api/rackets/${encodeURIComponent(btn.dataset.uuid)}/jobs/${btn.dataset.job}/complete`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+          showError(msg, res.data);
+          return;
+        }
+        showMessage(msg, t('msg.jobCompleted'), 'ok');
+        await loadPending();
+        renderRecent();
+      } catch {
+        showMessage(msg, t('msg.netError'));
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
     async function copyText(text, label) {
       try {
@@ -367,9 +451,11 @@
       }
 
       if (!me.is_stringer) payload.admin_token = adminToken;
+      payload.status = pendingMode ? 'pending' : 'done';
 
       const strungAt = strungAtFromDate(strungDateInput.value);
-      if (strungAt) payload.strung_at = strungAt;
+      // 预约待穿先不写完成日期；标记完成时按当下记录
+      if (strungAt && payload.status !== 'pending') payload.strung_at = strungAt;
 
       btn.disabled = true;
       btn.textContent = t('admin.submitting');
@@ -398,6 +484,15 @@
         const label = isHybrid ? `${modelName} · ${mainString} / ${crossString}` : `${modelName} · ${mainString}`;
         rememberRacket(created.data.uuid, label);
 
+        // 预约待穿：只入待穿清单，不生成完成二维码
+        if (created.data.status === 'pending') {
+          showMessage(msg, t('msg.bookingSaved'), 'ok');
+          pendingMode = false;
+          await loadPending();
+          renderRecent();
+          return;
+        }
+
         const qr = await api(`/api/qrcode?uuid=${encodeURIComponent(created.data.uuid)}`);
         if (!qr.ok) {
           showMessage(msg, errText(qr.data));
@@ -421,8 +516,9 @@
       } catch (error) {
         showMessage(msg, t('msg.netError'));
       } finally {
+        pendingMode = false;
         btn.disabled = false;
-        btn.textContent = t('admin.submit');
+        btn.textContent = restringRacket ? t('admin.restringSubmit') : t('admin.doneSubmit');
       }
     });
 
@@ -434,6 +530,7 @@
 
     loadIdentity();
     loadCatalog();
+    loadPending();
     if (restringUuid) enterRestringMode(restringUuid);
     renderRecent();
   </script>

@@ -95,7 +95,8 @@ function collectTags(logs) {
   logs.forEach((log) => {
     if (!log || !log.feedback) return;
     String(log.feedback).split('|').forEach((tag) => {
-      if (tag.trim()) tags.add(tag.trim());
+      const trimmed = tag.trim();
+      if (trimmed && !trimmed.includes('=')) tags.add(trimmed);  // comfort=4 这类滑块分值不参与标签判定
     });
   });
   return tags;

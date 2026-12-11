@@ -115,7 +115,7 @@
             <summary>
               <div class="item-title">
                 <strong>${escapeHtml([r.racket_brand, r.racket_model].filter(Boolean).join(' ') || r.uuid.slice(0, 8))}</strong>
-                <span class="item-side">${escapeHtml(t('list.jobCount', { n: r.job_count }))} <span class="chev" aria-hidden="true">▾</span></span>
+                <span class="item-side">${r.status === 'pending' ? `<span class="badge wait">${escapeHtml(t('r.pending'))}</span> ` : ''}${escapeHtml(t('list.jobCount', { n: r.job_count }))} <span class="chev" aria-hidden="true">▾</span></span>
               </div>
               <div class="item-meta">${escapeHtml(lineText({ brand: r.main_brand, model: r.main_model, tension: r.main_tension }))}${r.cross_model ? ' / ' + escapeHtml(lineText({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension })) : ''}</div>
               <div class="item-meta">${escapeHtml(t('list.meta', { h: fmtHours(r.total_hours), n: r.log_count }))}${r.strung_at ? ` · ${escapeHtml(fmtDateShort(r.strung_at))}` : ''}${r.claimed ? ` · ${escapeHtml(t('list.claimed', { email: r.owner_email || '' }))}` : ''}</div>
@@ -144,14 +144,23 @@
           }
           detail.innerHTML = jobs.map((job, i) => {
             const seq = jobs.length - i;
+            const pending = job.status === 'pending';
+            const dateText = pending
+              ? escapeHtml(t('r.pending'))
+              : escapeHtml(fmtDateShort(job.strung_at));
+            const badge = pending ? ` <span class="badge wait">${escapeHtml(t('r.pending'))}</span>` : '';
+            const completeBtn = pending
+              ? `<div class="msg-row"><button class="link-btn" type="button" data-complete data-uuid="${escapeHtml(racket.uuid)}" data-job="${job.id}">${escapeHtml(t('admin.complete'))}</button></div>`
+              : '';
             return `
               <div class="job-line${job.is_current ? ' current' : ''}">
                 <div class="job-line-head">
                   <strong>${escapeHtml(t('r.jobIndex', { n: seq }))}</strong>
-                  <span>${escapeHtml(fmtDateShort(job.strung_at))}${job.is_current ? ` · ${escapeHtml(t('r.jobs.current'))}` : ''}</span>
+                  <span>${dateText}${badge}${!pending && job.is_current ? ` · ${escapeHtml(t('r.jobs.current'))}` : ''}</span>
                 </div>
                 <div class="item-meta">${escapeHtml(jobLine(job))}</div>
                 <div class="item-meta">${escapeHtml(job.log_count ? t('r.jobs.used', { h: fmtHours(job.total_hours), n: job.log_count }) : t('r.jobs.none'))}${job.stringer_name ? ` · ${escapeHtml(t('job.by', { name: job.stringer_name }))}` : ''}</div>
+                ${completeBtn}
               </div>`;
           }).join('');
         });
@@ -192,6 +201,26 @@
     loadBtn.addEventListener('click', loadAll);
     tokenInput.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') loadAll();
+    });
+
+    racketList.addEventListener('click', async (event) => {
+      const btn = event.target.closest('[data-complete]');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        const body = {};
+        if (!me.is_stringer) body.admin_token = tokenInput.value.trim();
+        const res = await api(`/api/rackets/${encodeURIComponent(btn.dataset.uuid)}/jobs/${btn.dataset.job}/complete`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) return showMessage(listMsg, errText(res.data));
+        await loadAll();
+      } catch {
+        showMessage(listMsg, t('msg.netError'));
+      } finally {
+        btn.disabled = false;
+      }
     });
 
     /** 穿线师账号优先：登着就直接列，不问口令 */

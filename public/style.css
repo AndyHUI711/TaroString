@@ -821,3 +821,53 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 .who-row.ok { background: #eef5ee; color: #2f6b45; }
 .who-row.tip { background: #f7f2e8; color: #7a6547; }
 .who-row a { margin-left: 6px; }
+
+/* 手感滑块：1–5 档，五段横线按分值点亮 */
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 4px 0 16px;
+}
+
+.slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.slider-label { font-size: 13.5px; color: var(--ink-soft); }
+
+.slider-value {
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.slider-range {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.slider-track {
+  display: flex;
+  gap: 6px;
+}
+
+.slider-track .seg {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: #e9e3d9;
+}
+
+.slider-track .seg.on { background: var(--accent); }

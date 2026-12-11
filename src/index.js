@@ -74,6 +74,11 @@ function parseTension(value) {
   return Number.isFinite(num) ? num : NaN;
 }
 
+/** 穿线状态：只有显式 pending 才算预约，其余一律已完成 */
+function parseJobStatus(value) {
+  return value === 'pending' ? 'pending' : 'done';
+}
+
 function b64encode(buffer) {
   const bytes = new Uint8Array(buffer);
   let out = '';
@@ -227,14 +232,23 @@ async function fetchTemperature(latitude, longitude) {
  * 数据访问
  * ------------------------------------------------------------------ */
 
-// 球拍 + 现在拍上那一根线（is_current = 1）。旧字段名保持平铺，前端不用大改。
+// 球拍 + 最新一条穿线（不限 is_current，这样「预约待穿」也能被取到并标注）。
+// 旧字段名保持平铺，前端不用大改。
 const RACKET_COLUMNS = `r.id AS racket_id, r.uuid, r.racket_brand, r.racket_model,
                         r.owner_id, r.claimed_at, r.created_at,
                         j.id AS job_id, j.main_brand, j.main_model, j.main_tension,
-                        j.cross_brand, j.cross_model, j.cross_tension, j.strung_at`;
+                        j.cross_brand, j.cross_model, j.cross_tension, j.strung_at,
+                        j.status, j.is_current`;
 
 const RACKET_FROM = `FROM rackets r
-       LEFT JOIN string_jobs j ON j.racket_id = r.id AND j.is_current = 1`;
+       LEFT JOIN string_jobs j ON j.id = (
+         SELECT id FROM string_jobs WHERE racket_id = r.id
+         ORDER BY strung_at DESC, id DESC LIMIT 1
+       )`;
+
+function mapStatus(value) {
+  return value === 'pending' ? 'pending' : 'done';
+}
 
 function mapRacketRow(row) {
   return {
@@ -249,6 +263,8 @@ function mapRacketRow(row) {
     cross_model: row.cross_model,
     cross_tension: row.cross_tension === null ? null : Number(row.cross_tension),
     strung_at: row.strung_at,
+    status: mapStatus(row.status),
+    is_current: Boolean(row.is_current),
     claimed: Boolean(row.owner_id),
     claimed_at: row.claimed_at,
     created_at: row.created_at,
@@ -267,6 +283,7 @@ function mapJobRow(row) {
     strung_at: row.strung_at,
     stringer_name: row.stringer_name || null,
     is_current: Boolean(row.is_current),
+    status: mapStatus(row.status),
     total_hours: Number(row.total_hours) || 0,
     log_count: Number(row.log_count) || 0,
   };
@@ -301,7 +318,7 @@ async function getJobs(env, racketId) {
   const result = await env.DB.prepare(
     `SELECT sj.id, sj.main_brand, sj.main_model, sj.main_tension,
             sj.cross_brand, sj.cross_model, sj.cross_tension,
-            sj.strung_at, sj.stringer_name, sj.is_current,
+            sj.strung_at, sj.stringer_name, sj.is_current, sj.status,
             COALESCE(SUM(l.duration_hours), 0) AS total_hours,
             COUNT(l.id) AS log_count
        FROM string_jobs sj
@@ -315,10 +332,10 @@ async function getJobs(env, racketId) {
   return (result.results || []).map(mapJobRow);
 }
 
-/** 当前拍上这一根线（新记录要挂到它上面） */
+/** 当前拍上这一根线（新记录要挂到它上面；预约待穿的不算） */
 async function getCurrentJob(env, racketId) {
   return env.DB.prepare(
-    `SELECT id FROM string_jobs WHERE racket_id = ? AND is_current = 1 LIMIT 1`,
+    `SELECT id FROM string_jobs WHERE racket_id = ? AND is_current = 1 AND status = 'done' LIMIT 1`,
   )
     .bind(racketId)
     .first();
@@ -590,19 +607,22 @@ async function createRacket(request, env) {
     .first();
 
   const v = job.values;
+  const status = parseJobStatus(body?.status);
+  // 预约待穿：不是「现在拍上这根」，先不占 current；完成时间等标记完成时再写
+  const isCurrent = status === 'pending' ? 0 : 1;
   const inserted = await env.DB.prepare(
     `INSERT INTO string_jobs (racket_id, main_brand, main_model, main_tension,
                               cross_brand, cross_model, cross_tension, strung_at,
-                              stringer_id, stringer_name, is_current, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+                              stringer_id, stringer_name, is_current, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING id`,
   )
     .bind(racket.id, v.mainBrand, v.mainModel, v.mainTension,
           v.crossBrand, v.crossModel, v.crossTension, strungAt,
-          stringer.id, stringer.name, createdAt)
+          stringer.id, stringer.name, isCurrent, status, createdAt)
     .first();
 
-  return json({ uuid, job_id: inserted.id, job_index: 1, strung_at: strungAt });
+  return json({ uuid, job_id: inserted.id, job_index: 1, strung_at: strungAt, status, is_current: Boolean(isCurrent) });
 }
 
 /**
@@ -635,10 +655,11 @@ async function createJob(request, env, uuid) {
   const strungAt = job.values.strungAt;
   const createdAt = now();
   const v = job.values;
+  const status = parseJobStatus(body?.status);
 
   // 补记旧日期时不要盖掉「现在拍上这一根」：比当前那次更早的，只当历史记录加进去
   const currentJob = await env.DB.prepare(
-    `SELECT id, strung_at FROM string_jobs WHERE racket_id = ? AND is_current = 1 LIMIT 1`,
+    `SELECT id, strung_at FROM string_jobs WHERE racket_id = ? AND is_current = 1 AND status = 'done' LIMIT 1`,
   )
     .bind(racket.racket_id)
     .first();
@@ -646,7 +667,10 @@ async function createJob(request, env, uuid) {
     currentJob && Date.parse(strungAt) < Date.parse(currentJob.strung_at),
   );
 
-  if (!isBackdated) {
+  // 预约待穿不占 current，也不退掉旧的这根线
+  const isCurrent = status === 'pending' ? 0 : (isBackdated ? 0 : 1);
+
+  if (status === 'done' && !isBackdated) {
     // 旧的这次退成历史，新的成为「现在拍上这一根」
     await env.DB.prepare(`UPDATE string_jobs SET is_current = 0 WHERE racket_id = ?`)
       .bind(racket.racket_id)
@@ -656,13 +680,13 @@ async function createJob(request, env, uuid) {
   const inserted = await env.DB.prepare(
     `INSERT INTO string_jobs (racket_id, main_brand, main_model, main_tension,
                               cross_brand, cross_model, cross_tension, strung_at,
-                              stringer_id, stringer_name, is_current, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                              stringer_id, stringer_name, is_current, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING id`,
   )
     .bind(racket.racket_id, v.mainBrand, v.mainModel, v.mainTension,
           v.crossBrand, v.crossModel, v.crossTension, strungAt,
-          stringer.id, stringer.name, isBackdated ? 0 : 1, createdAt)
+          stringer.id, stringer.name, isCurrent, status, createdAt)
     .first();
 
   // 顺手允许修正球拍身份信息（扫旧码进来时型号可能写错过）
@@ -687,6 +711,85 @@ async function createJob(request, env, uuid) {
     job_id: inserted.id,
     job_index: Number(count.n) || 1,
     strung_at: strungAt,
+    status,
+    is_current: Boolean(isCurrent),
+  });
+}
+
+/**
+ * 把一条预约（pending）标记为完成。
+ * 完成时刻写入 strung_at（默认现在；可带 strung_at 回填日期），并按日期决定是否成为「现在这根」。
+ */
+async function completeJob(request, env, uuid, jobId) {
+  if (!UUID_RE.test(uuid)) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+  const jobIdNum = Number(jobId);
+  if (!Number.isInteger(jobIdNum) || jobIdNum <= 0) return fail('JOB_NOT_FOUND', 404, '穿线记录不存在');
+
+  let body = {};
+  try {
+    body = await request.json();
+  } catch {
+    body = {};
+  }
+
+  const stringer = await resolveStringer(request, env, body);
+  if (!stringer) {
+    return fail('UNAUTHORIZED', 401, '请先以穿线师身份登录', {
+      hint: 'register_stringer',
+    });
+  }
+
+  const racket = await getRacket(env, uuid);
+  if (!racket) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+
+  const job = await env.DB.prepare(
+    `SELECT id, status, strung_at, is_current FROM string_jobs WHERE id = ? AND racket_id = ?`,
+  )
+    .bind(jobIdNum, racket.racket_id)
+    .first();
+  if (!job) return fail('JOB_NOT_FOUND', 404, '穿线记录不存在');
+  if (job.status === 'done') return fail('JOB_ALREADY_DONE', 409, '这条穿线已经完成');
+
+  const strungAt = parseStrungAt(body?.strung_at, now());
+  if (typeof strungAt === 'object' && strungAt?.code) return fail(strungAt.code, 400, strungAt.message);
+
+  // 完成日期若早于现在那根，只当历史；否则顶替为当前这根
+  const currentJob = await env.DB.prepare(
+    `SELECT id, strung_at FROM string_jobs WHERE racket_id = ? AND is_current = 1 AND status = 'done' LIMIT 1`,
+  )
+    .bind(racket.racket_id)
+    .first();
+  const isBackdated = Boolean(
+    currentJob && Date.parse(strungAt) < Date.parse(currentJob.strung_at),
+  );
+
+  if (!isBackdated) {
+    await env.DB.prepare(`UPDATE string_jobs SET is_current = 0 WHERE racket_id = ?`)
+      .bind(racket.racket_id)
+      .run();
+  }
+
+  await env.DB.prepare(
+    `UPDATE string_jobs
+        SET status = 'done', strung_at = ?, is_current = ?, stringer_id = ?, stringer_name = ?
+      WHERE id = ?`,
+  )
+    .bind(strungAt, isBackdated ? 0 : 1, stringer.id, stringer.name, jobIdNum)
+    .run();
+
+  const count = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM string_jobs
+      WHERE racket_id = ? AND (strung_at < ? OR (strung_at = ? AND id <= ?))`,
+  )
+    .bind(racket.racket_id, strungAt, strungAt, jobIdNum)
+    .first();
+
+  return json({
+    uuid,
+    job_id: jobIdNum,
+    job_index: Number(count.n) || 1,
+    strung_at: strungAt,
+    status: 'done',
     is_current: !isBackdated,
   });
 }
@@ -739,7 +842,7 @@ async function listAllRackets(request, env) {
   const jobRows = await env.DB.prepare(
     `SELECT sj.racket_id, sj.id, sj.main_brand, sj.main_model, sj.main_tension,
             sj.cross_brand, sj.cross_model, sj.cross_tension, sj.strung_at,
-            sj.stringer_name, sj.is_current,
+            sj.stringer_name, sj.is_current, sj.status,
             COALESCE(SUM(l.duration_hours), 0) AS total_hours,
             COUNT(l.id) AS log_count
        FROM string_jobs sj
@@ -808,6 +911,11 @@ async function createLog(request, env, uuid) {
     return fail('DURATION_INVALID', 400, '使用时长必须是大于 0 的数字');
   }
   if (duration > 24) return fail('DURATION_TOO_LONG', 400, '单次使用时长不能超过 24 小时');
+
+  // 预约待穿的拍子还没穿线，不能先记使用时长
+  if (racket.status === 'pending') {
+    return fail('JOB_PENDING', 400, '这支球拍还在预约待穿，完成穿线后才能记录使用');
+  }
 
   const feedback = typeof body?.feedback === 'string' ? body.feedback.trim().slice(0, 500) : null;
 
@@ -1044,6 +1152,7 @@ async function diagHandler(env) {
     jobs_v4: false,
     catalog_v6: false,
     overview_v7: false,
+    jobs_v8: false,
     schema_version: null,
   };
 
@@ -1063,14 +1172,16 @@ async function diagHandler(env) {
   checks.catalog_v6 = (await probe('SELECT id, kind, name FROM brands LIMIT 1'))
     && (await probe('SELECT id, brand_id, power, control, spin, durability FROM string_models LIMIT 1'));
   checks.overview_v7 = await probe('SELECT user_id, historical_count FROM stringer_overview_settings LIMIT 1');
+  checks.jobs_v8 = await probe('SELECT status FROM string_jobs LIMIT 1');
 
   if (!checks.rackets_table) checks.schema_version = 0;
   else if (!checks.string_jobs_table) checks.schema_version = 2;
   else if (!checks.users_v4 || !checks.jobs_v4) checks.schema_version = 3;
   else if (!checks.catalog_v6) checks.schema_version = 4;
-  else checks.schema_version = checks.overview_v7 ? 7 : 6;
+  else if (!checks.overview_v7) checks.schema_version = 6;
+  else checks.schema_version = checks.jobs_v8 ? 8 : 7;
 
-  checks.ok = checks.schema_version === 7 && checks.session_secret_configured;
+  checks.ok = checks.schema_version === 8 && checks.session_secret_configured;
   return json(checks);
 }
 
@@ -1124,6 +1235,11 @@ async function handleApi(request, env, url) {
   if (path === '/api/auth/login' && method === 'POST') return login(request, env, url);
   if (path === '/api/auth/logout' && method === 'POST') {
     return json({ ok: true }, 200, { 'set-cookie': clearSessionCookie(url) });
+  }
+
+  const completeMatch = path.match(/^\/api\/rackets\/([^/]+)\/jobs\/([^/]+)\/complete$/);
+  if (completeMatch && method === 'POST') {
+    return completeJob(request, env, decodeURIComponent(completeMatch[1]), completeMatch[2]);
   }
 
   const match = path.match(/^\/api\/rackets\/([^/]+)(?:\/(logs|claim|jobs))?$/);

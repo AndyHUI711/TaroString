@@ -59,7 +59,8 @@ racket-logger/
 │  ├─ 004_stringer_accounts.sql # v3 -> v4：穿线师账号字段
 │  ├─ 005_drop_legacy_racket_strings.sql # 清理旧球拍线字段
 │  ├─ 006_brand_catalog.sql # 品牌与球线性能目录
-│  └─ 007_stringer_overview.sql # 穿线师历史数量
+│  ├─ 007_stringer_overview.sql # 穿线师历史数量
+│  └─ 008_job_booking_status.sql # 穿线预约：待穿 / 已完成
 └─ package.json
 ```
 
@@ -539,10 +540,11 @@ curl https://你的域名/api/diag
 ```json
 {"admin_token_configured":true,"session_secret_configured":true,
  "rackets_table":true,"string_jobs_table":true,
- "users_v4":true,"jobs_v4":true,"schema_version":4,"ok":true}
+ "users_v4":true,"jobs_v4":true,"catalog_v6":true,"overview_v7":true,"jobs_v8":true,
+ "schema_version":8,"ok":true}
 ```
 
-`schema_version` 對照：0 = 沒建表、2 = 缺 `string_jobs`（沒跑 003）、3 = 缺 `display_name`/`stringer_name`（沒跑 004）、4 = 最新。`ok: false` 就照著補。
+`schema_version` 對照：0 = 沒建表、2 = 缺 `string_jobs`（沒跑 003）、3 = 缺 `display_name`/`stringer_name`（沒跑 004）、4 = 缺目錄（沒跑 006）、6 = 缺總覽設定（沒跑 007）、7 = 缺預約狀態（沒跑 008）、8 = 最新。`ok: false` 就照著補。
 
 - 所有接口的最外層 catch 加了一條判斷：SQL 訊息裡出現 `no such table` / `no such column` → 回 `SCHEMA_OUTDATED`（帶 `hint: run_migrations` 與 `diag: /api/diag`），不再是無意義的「伺服器內部錯誤」。
 - `qrcodeHandler` 也包了 try/catch：真的算不出圖就回 `QRCODE_FAILED`，但**同時把 `scan_url` 一起回**，前端不會兩手空空。
@@ -626,6 +628,7 @@ npx wrangler d1 execute racket-logger --remote --file=./migrations/006_brand_cat
 
 ```bash
 npx wrangler d1 execute racket-logger --remote --file=./migrations/007_stringer_overview.sql
+npx wrangler d1 execute racket-logger --remote --file=./migrations/008_job_booking_status.sql
 npx wrangler deploy
 ```
 
@@ -633,7 +636,9 @@ npx wrangler deploy
 
 累计穿线次数 = 该账号在网站记录的穿线次数 + 已保存的历史数量。重复穿同一支球拍算多次穿线，但「不同球拍」只算一支。历史数量不分配品牌、不计入网站的不同球拍数；旧口令创建但没有关联穿线师账号的记录也不计入个人总览。品牌统计按网站记录的穿线次数计算；混合穿线不同的主、横线品牌各计一次，同一品牌只计一次，未填写品牌会单独显示。最近记录按穿线日期排序。
 
-回归测试：Node.js 24 下运行 `node --test tests/overview.test.js tests/catalog.test.js`。部署后 `/api/diag` 应显示 `overview_v7: true` 和 `schema_version: 7`。
+回归测试：Node.js 24 下运行 `node --test tests/overview.test.js tests/catalog.test.js tests/booking.test.js`。部署后 `/api/diag` 应显示 `overview_v7: true`、`jobs_v8: true` 和 `schema_version: 8`。
+
+**穿线预约（008）**：工作台可先把客户要的线与磅数登记为「待穿预约」（`status = pending`，不占当前这根线、客户也不能先记使用时长）；穿完在待穿清单或档案室按「标记完成」，接口才把 `status` 置 `done`、`strung_at` 写成实际完成时刻。球拍页手感用「舒适度 / 手感」两个 1–5 滑块，分值以 `comfort=4|feel=3` 形式存进 feedback，原有标签多选与健康度建议不受影响。
 
 ### 12.5 這一版的驗收
 

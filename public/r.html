@@ -66,22 +66,48 @@
         <div class="msg" id="claim-msg"></div>
       </section>
 
-      <section class="card">
+      <section class="card" id="log-card">
         <h2 data-i18n="r.log.title">記錄一次使用</h2>
 
-        <div class="stepper">
-          <button class="step-btn" type="button" id="step-minus" data-i18n-aria="r.log.less">−</button>
-          <div class="step-value"><span id="step-value">1</span><span class="step-unit" data-i18n="unit.hourUnit">小時</span></div>
-          <button class="step-btn" type="button" id="step-plus" data-i18n-aria="r.log.more">+</button>
+        <div class="notice slim" id="pending-notice" hidden>
+          <strong data-i18n="r.pending">待穿線</strong>
+          <span data-i18n="r.pendingBody">這支球拍還在預約待穿，完成穿線後才能記錄使用。</span>
         </div>
-        <p class="hint center" data-i18n="r.log.unitPick">大概用了多久？</p>
 
-        <p class="chips-label" data-i18n="r.log.feedbackLabel">手感怎樣？（可多選）</p>
-        <div class="chips" id="chips"></div>
+        <div id="log-form">
+          <div class="stepper">
+            <button class="step-btn" type="button" id="step-minus" data-i18n-aria="r.log.less">−</button>
+            <div class="step-value"><span id="step-value">1</span><span class="step-unit" data-i18n="unit.hourUnit">小時</span></div>
+            <button class="step-btn" type="button" id="step-plus" data-i18n-aria="r.log.more">+</button>
+          </div>
+          <p class="hint center" data-i18n="r.log.unitPick">大概用了多久？</p>
 
-        <button class="btn" type="submit" id="log-btn" data-i18n="r.log.submit">提交記錄</button>
-        <div class="msg" id="log-msg"></div>
-        <p class="hint center tiny" data-i18n="r.log.geo">會自動記一下當天氣溫；拒絕定位也能提交。</p>
+          <div class="sliders" id="sliders">
+            <div class="slider-row">
+              <div class="slider-head">
+                <span class="slider-label" data-i18n="r.log.sliderComfort">舒適度</span>
+                <span class="slider-value" id="comfort-value">—</span>
+              </div>
+              <input type="range" class="slider-range" id="comfort-range" min="0" max="5" step="1" value="0" aria-label="舒適度">
+              <div class="slider-track" id="comfort-track" aria-hidden="true"></div>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head">
+                <span class="slider-label" data-i18n="r.log.sliderFeel">手感</span>
+                <span class="slider-value" id="feel-value">—</span>
+              </div>
+              <input type="range" class="slider-range" id="feel-range" min="0" max="5" step="1" value="0" aria-label="手感">
+              <div class="slider-track" id="feel-track" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <p class="chips-label" data-i18n="r.log.tagsLabel">補充問題（可多選）</p>
+          <div class="chips" id="chips"></div>
+
+          <button class="btn" type="submit" id="log-btn" data-i18n="r.log.submit">提交記錄</button>
+          <div class="msg" id="log-msg"></div>
+          <p class="hint center tiny" data-i18n="r.log.geo">會自動記一下當天氣溫；拒絕定位也能提交。</p>
+        </div>
       </section>
 
       <section class="card">
@@ -160,6 +186,36 @@
     let current = null;
     let duration = 1;
     const selected = new Set();
+    const sliderValues = { comfort: 0, feel: 0 };
+    const SLIDER_KEYS = ['comfort', 'feel'];
+
+    /* 手感滑块：0 = 未填，1–5 档；五段横线按分值点亮 */
+    function renderSlider(key) {
+      const value = sliderValues[key];
+      const range = document.getElementById(`${key}-range`);
+      const track = document.getElementById(`${key}-track`);
+      const valueEl = document.getElementById(`${key}-value`);
+      range.value = String(value);
+      valueEl.textContent = value ? String(value) : '—';
+      track.innerHTML = Array.from({ length: 5 }, (_, i) =>
+        `<span class="seg${i < value ? ' on' : ''}"></span>`).join('');
+    }
+
+    function bindSliders() {
+      for (const key of SLIDER_KEYS) {
+        document.getElementById(`${key}-range`).addEventListener('input', (event) => {
+          sliderValues[key] = Number(event.target.value);
+          renderSlider(key);
+        });
+      }
+    }
+
+    function buildFeedback() {
+      const parts = [...selected];
+      if (sliderValues.comfort) parts.push(`comfort=${sliderValues.comfort}`);
+      if (sliderValues.feel) parts.push(`feel=${sliderValues.feel}`);
+      return parts.join('|');
+    }
 
     /* 时长：默认 1 小时，每次 ± 0.5 */
     function renderDuration() {
@@ -196,12 +252,22 @@
       chip.setAttribute('aria-pressed', String(selected.has(key)));
     });
 
-    /** 把 "comfort|stiff" 这样的存档值渲染成小标签 */
+    /** 把 "comfort=4|stiff" 这样的存档值渲染成小标签；滑块分值单独显示 */
     function feedbackChips(raw) {
       if (!raw) return '';
-      const items = String(raw).split('|').filter(Boolean).map((key) => {
-        const known = FEEDBACK_KEYS.includes(key);
-        return `<span class="fb-chip">${escapeHtml(known ? t(`fb.${key}`) : key)}</span>`;
+      const items = String(raw).split('|').filter(Boolean).map((token) => {
+        const eq = token.indexOf('=');
+        if (eq > 0) {
+          const key = token.slice(0, eq);
+          const val = token.slice(eq + 1);
+          if (key === 'comfort' || key === 'feel') {
+            const label = t(key === 'comfort' ? 'r.log.sliderComfort' : 'r.log.sliderFeel');
+            return `<span class="fb-chip">${escapeHtml(label)} ${escapeHtml(val)}/5</span>`;
+          }
+          return `<span class="fb-chip">${escapeHtml(token)}</span>`;
+        }
+        const known = FEEDBACK_KEYS.includes(token);
+        return `<span class="fb-chip">${escapeHtml(known ? t(`fb.${token}`) : token)}</span>`;
       });
       return items.length ? `<div class="fb-chips">${items.join('')}</div>` : '';
     }
@@ -369,6 +435,12 @@
       claimBtn.hidden = Boolean(r.claimed);
       claimBtn.textContent = me.logged_in ? t('r.claim.btn') : t('r.claim.btnLogin');
 
+      // 预约待穿：隐藏记录表单，提示完成穿线后再来
+      const pending = r.status === 'pending';
+      document.getElementById('pending-notice').hidden = !pending;
+      document.getElementById('log-form').hidden = pending;
+      if (pending) restringBtn.hidden = true;
+
       renderJobs(data);
       renderLogs(data.logs || []);
       renderAdvice(data);
@@ -424,7 +496,7 @@
         const position = await getPosition(5000);
         const payload = {
           duration_hours: duration,
-          feedback: selected.size ? [...selected].join('|') : '',
+          feedback: buildFeedback(),
         };
         if (position) {
           payload.latitude = position.latitude;
@@ -453,8 +525,12 @@
         // 回到默认状态，方便下一位客户直接用
         duration = 1;
         selected.clear();
+        sliderValues.comfort = 0;
+        sliderValues.feel = 0;
         renderDuration();
         renderChips();
+        renderSlider('comfort');
+        renderSlider('feel');
 
         const refreshed = await api(`/api/rackets/${encodeURIComponent(uuid)}`);
         if (refreshed.ok) {
@@ -502,6 +578,9 @@
 
     renderDuration();
     renderChips();
+    bindSliders();
+    renderSlider('comfort');
+    renderSlider('feel');
     load();
   </script>
 </body>

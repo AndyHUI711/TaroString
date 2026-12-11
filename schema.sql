@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS rackets (
 );
 
 -- 穿线：一次穿线一条。is_current = 1 表示现在拍上这一根线
+-- status: 'pending' = 预约待穿（参数先登记，还没穿）；'done' = 已完成
 CREATE TABLE IF NOT EXISTS string_jobs (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   racket_id     INTEGER NOT NULL REFERENCES rackets(id) ON DELETE CASCADE,
@@ -52,6 +53,7 @@ CREATE TABLE IF NOT EXISTS string_jobs (
   stringer_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
   stringer_name TEXT,                 -- 当时穿的谁（快照，账号改名不影响历史）
   is_current    INTEGER NOT NULL DEFAULT 1,
+  status        TEXT NOT NULL DEFAULT 'done',  -- pending / done
   created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
@@ -70,6 +72,7 @@ CREATE INDEX IF NOT EXISTS idx_logs_job ON usage_logs(string_job_id);
 CREATE INDEX IF NOT EXISTS idx_rackets_owner ON rackets(owner_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_racket ON string_jobs(racket_id, strung_at DESC);
 CREATE INDEX IF NOT EXISTS idx_jobs_stringer ON string_jobs(stringer_id);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON string_jobs(status);
 
 CREATE TABLE IF NOT EXISTS stringer_overview_settings (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
