@@ -8,6 +8,15 @@ const searchMsg = document.getElementById('catalog-msg');
 const searchResult = document.getElementById('search-result');
 const searchCount = document.getElementById('search-count');
 const searchList = document.getElementById('search-list');
+const searchToggle = document.getElementById('search-toggle');
+const searchListWrap = document.getElementById('search-list-wrap');
+
+let searchCollapsed = false;
+function setSearchCollapsed(collapsed) {
+  searchCollapsed = collapsed;
+  searchListWrap.hidden = collapsed;
+  searchToggle.setAttribute('aria-expanded', String(!collapsed));
+}
 
 const stringForm = document.getElementById('string-form');
 const stringMsg = document.getElementById('string-msg');
@@ -227,6 +236,7 @@ async function runSearch() {
     const strings = res.data.strings || [];
     strings.forEach((s) => stringIndex.set(s.name, s));
     searchResult.hidden = false;
+    setSearchCollapsed(false);
     searchCount.textContent = t('search.count', { n: strings.length });
     if (!strings.length) {
       searchList.innerHTML = `<p class="hint">${escapeHtml(t('search.empty'))}</p>`;
@@ -430,6 +440,8 @@ searchList.addEventListener('change', (event) => {
   if (!compareSection.hidden) renderCompare();
 });
 
+searchToggle.addEventListener('click', () => setSearchCollapsed(!searchCollapsed));
+
 compareGo.addEventListener('click', () => {
   if (selected.size < 2) {
     showMessage(searchMsg, t('compare.needTwo'));
@@ -437,6 +449,7 @@ compareGo.addEventListener('click', () => {
   }
   renderCompare();
   compareSection.hidden = false;
+  setSearchCollapsed(true);
   compareSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 
@@ -447,6 +460,7 @@ compareClear.addEventListener('click', () => {
   compareRadar.innerHTML = '';
   compareLegend.innerHTML = '';
   compareSpec.innerHTML = '';
+  setSearchCollapsed(false);
   updateCompareTray();
 });
 

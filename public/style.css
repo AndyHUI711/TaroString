@@ -1025,6 +1025,36 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 .cmp-legend-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .cmp-spec { overflow-x: auto; margin-top: 12px; -webkit-overflow-scrolling: touch; }
 
+/* 可折疊搜尋結果 */
+.collapse-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  margin: 0 0 12px;
+}
+.collapse-title { flex: 0 1 auto; }
+.collapse-head .hint { margin-left: auto; font-weight: 400; }
+.collapse-arrow {
+  width: 0;
+  height: 0;
+  flex: 0 0 auto;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid var(--ink-soft);
+  transition: transform 0.15s ease;
+}
+.collapse-head[aria-expanded="false"] .collapse-arrow { transform: rotate(-90deg); }
+
 /* AI 選線建議結果 */
 .rec-results { margin-top: 12px; }
 .rec-results .search-item:first-child { border-top: 1px solid var(--line); }

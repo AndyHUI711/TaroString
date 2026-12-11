@@ -58,9 +58,14 @@
     </form>
 
     <section class="card" id="search-result" hidden>
-      <h2 data-i18n="search.resultsTitle">搜尋結果</h2>
-      <div class="hint" id="search-count"></div>
-      <div id="search-list"></div>
+      <button type="button" class="collapse-head" id="search-toggle" aria-expanded="true">
+        <span class="collapse-arrow" aria-hidden="true"></span>
+        <span class="collapse-title" data-i18n="search.resultsTitle">搜尋結果</span>
+        <span class="hint" id="search-count"></span>
+      </button>
+      <div id="search-list-wrap">
+        <div id="search-list"></div>
+      </div>
     </section>
 
     <section class="card" id="compare-section" hidden>
