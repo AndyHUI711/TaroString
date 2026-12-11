@@ -83,29 +83,36 @@
         <p class="hint" data-i18n="admin.tensionHint">支援 0.5 步進。</p>
       </div>
 
-      <label class="switch" for="hybrid">
-        <input type="checkbox" id="hybrid" />
-        <span data-i18n="admin.hybrid">子母線（橫豎不同）</span>
+      <label class="switch" for="cross-tension-diff">
+        <input type="checkbox" id="cross-tension-diff" />
+        <span data-i18n="admin.crossDiffTension">橫線磅數不同（同一條線，磅數另填）</span>
       </label>
-      <p class="hint" data-i18n="admin.hybridHint">不勾選時，橫豎用同一條線、同一磅數。</p>
+
+      <label class="switch" for="hybrid" style="margin-top:8px">
+        <input type="checkbox" id="hybrid" />
+        <span data-i18n="admin.hybrid">子母線（橫線不同線）</span>
+      </label>
+      <p class="hint" data-i18n="admin.hybridHint">預設橫豎同一條線、同一磅數；只磅數不同就勾上面那一項。</p>
 
       <div id="cross-block" hidden>
         <div class="section-head" style="margin-top:18px">
-          <span class="section-title" data-i18n="admin.crossSection">橫線 · 子母線</span>
+          <span class="section-title" data-i18n="admin.crossSection">橫線</span>
           <span class="section-rule"></span>
         </div>
 
-        <div class="field">
+        <div class="field" id="cross-brand-field" hidden>
           <label data-i18n="admin.brandLabel">品牌</label>
           <div id="cross-brand-host"></div>
         </div>
 
-        <div class="field">
+        <div class="field" id="cross-string-field" hidden>
           <label for="cross-string" data-i18n="admin.stringLabel">線型號</label>
-          <div class="pair">
-            <input type="text" id="cross-string" data-i18n-ph="admin.stringPh" maxlength="80" />
-            <input type="number" id="cross-tension" step="0.5" min="0" max="80" placeholder="46" inputmode="decimal" />
-          </div>
+          <input type="text" id="cross-string" data-i18n-ph="admin.stringPh" maxlength="80" />
+        </div>
+
+        <div class="field">
+          <label for="cross-tension" data-i18n="admin.tensionLabel">磅數</label>
+          <input type="number" id="cross-tension" step="0.5" min="0" max="80" placeholder="46" inputmode="decimal" />
         </div>
       </div>
 
@@ -172,7 +179,10 @@
     const msg = document.getElementById('create-msg');
     const result = document.getElementById('result');
     const hybridInput = document.getElementById('hybrid');
+    const diffTensionInput = document.getElementById('cross-tension-diff');
     const crossBlock = document.getElementById('cross-block');
+    const crossBrandField = document.getElementById('cross-brand-field');
+    const crossStringField = document.getElementById('cross-string-field');
     const recentCard = document.getElementById('recent-card');
     const recentList = document.getElementById('recent-list');
     const copyMsg = document.getElementById('copy-msg');
@@ -280,9 +290,15 @@
       }
     }
 
-    hybridInput.addEventListener('change', () => {
-      crossBlock.hidden = !hybridInput.checked;
-    });
+    function updateCrossBlock() {
+      const differentLine = hybridInput.checked;
+      const diffTension = diffTensionInput.checked;
+      crossBlock.hidden = !(differentLine || diffTension);
+      crossBrandField.hidden = !differentLine;
+      crossStringField.hidden = !differentLine;
+    }
+    hybridInput.addEventListener('change', updateCrossBlock);
+    diffTensionInput.addEventListener('change', updateCrossBlock);
 
     // 「存为预约」：先记参数，状态 pending，不出二维码；完成走「完成穿线」或待穿清单
     document.getElementById('book-btn').addEventListener('click', () => {
@@ -310,9 +326,15 @@
     /** 一支拍的线参数描述（主线 / 横线） */
     function pendingLineText(r) {
       const main = lineText({ brand: r.main_brand, model: r.main_model, tension: r.main_tension });
-      if (!r.cross_model) return main;
-      const cross = lineText({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension });
-      return t('meta.mainCross', { main, cross });
+      if (r.cross_model) {
+        const cross = lineText({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension });
+        return t('meta.mainCross', { main, cross });
+      }
+      if (r.cross_tension !== null && r.cross_tension !== undefined && Number(r.cross_tension) !== Number(r.main_tension)) {
+        const cross = t('meta.sameStringCross', { n: fmtTension(r.cross_tension) });
+        return t('meta.mainCross', { main, cross });
+      }
+      return main;
     }
 
     /** 拉取待穿预约清单（复用穿线师总览接口） */
@@ -408,12 +430,17 @@
       document.getElementById('main-tension').value = r.main_tension ?? '';
 
       if (r.cross_model) {
+        // 子母线：横线是另一条线
         hybridInput.checked = true;
-        crossBlock.hidden = false;
         crossBrand.set(r.cross_brand || '');
         document.getElementById('cross-string').value = r.cross_model;
         document.getElementById('cross-tension').value = r.cross_tension ?? '';
+      } else if (r.cross_tension !== null && r.cross_tension !== undefined && Number(r.cross_tension) !== Number(r.main_tension)) {
+        // 同线不同磅：只带横线磅数
+        diffTensionInput.checked = true;
+        document.getElementById('cross-tension').value = r.cross_tension ?? '';
       }
+      updateCrossBlock();
       showMessage(msg, t('admin.restringPrefilled'), 'ok');
     }
 
@@ -425,7 +452,8 @@
       const model = document.getElementById('racket-model').value.trim();
       const mainString = document.getElementById('main-string').value.trim();
       const mainTension = document.getElementById('main-tension').value;
-      const isHybrid = hybridInput.checked;
+      const differentLine = hybridInput.checked;
+      const diffTension = diffTensionInput.checked;
       const crossString = document.getElementById('cross-string').value.trim();
       const crossTension = document.getElementById('cross-tension').value;
 
@@ -433,17 +461,19 @@
       if (!restringRacket && !model) return showMessage(msg, t('msg.needModel'));
       if (!mainString) return showMessage(msg, t('msg.needMainString'));
       if (!mainTension) return showMessage(msg, t('msg.needMainTension'));
-      if (isHybrid && !crossString) return showMessage(msg, t('msg.needCrossString'));
-      if (isHybrid && !crossTension) return showMessage(msg, t('msg.needCrossTension'));
+      if (differentLine && !crossString) return showMessage(msg, t('msg.needCrossString'));
+      if ((differentLine || diffTension) && !crossTension) return showMessage(msg, t('msg.needCrossTension'));
 
       const payload = {
         main_brand: mainBrand.get(),
         main_model: mainString,
         main_tension: Number(mainTension),
       };
-      if (isHybrid) {
+      if (differentLine) {
         payload.cross_brand = crossBrand.get();
         payload.cross_model = crossString;
+        payload.cross_tension = Number(crossTension);
+      } else if (diffTension) {
         payload.cross_tension = Number(crossTension);
       }
       if (!restringRacket) {

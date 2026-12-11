@@ -100,3 +100,28 @@ test('complete rejects an unknown job and keeps the booking pending', async () =
   assert.equal(res.data.error_code, 'JOB_NOT_FOUND');
   db.close();
 });
+
+test('same string with a different cross tension saves only the cross tension', async () => {
+  const db = database();
+  const res = await request(db, '/api/rackets', 'POST', { ...jobBody, cross_tension: 46 });
+  assert.equal(res.status, 200);
+  const row = db.prepare('SELECT cross_brand, cross_model, cross_tension FROM string_jobs WHERE id = ?').get(res.data.job_id);
+  assert.equal(row.cross_brand, null);
+  assert.equal(row.cross_model, null);
+  assert.equal(row.cross_tension, 46);
+  db.close();
+});
+
+test('hybrid keeps a separate cross brand, model and tension', async () => {
+  const db = database();
+  const res = await request(db, '/api/rackets', 'POST', {
+    ...jobBody,
+    cross_brand: 'Babolat', cross_model: 'RPM Blast', cross_tension: 46,
+  });
+  assert.equal(res.status, 200);
+  const row = db.prepare('SELECT cross_brand, cross_model, cross_tension FROM string_jobs WHERE id = ?').get(res.data.job_id);
+  assert.equal(row.cross_brand, 'Babolat');
+  assert.equal(row.cross_model, 'RPM Blast');
+  assert.equal(row.cross_tension, 46);
+  db.close();
+});

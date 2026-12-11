@@ -82,24 +82,7 @@
           </div>
           <p class="hint center" data-i18n="r.log.unitPick">大概用了多久？</p>
 
-          <div class="sliders" id="sliders">
-            <div class="slider-row">
-              <div class="slider-head">
-                <span class="slider-label" data-i18n="r.log.sliderComfort">舒適度</span>
-                <span class="slider-value" id="comfort-value">—</span>
-              </div>
-              <input type="range" class="slider-range" id="comfort-range" min="0" max="5" step="1" value="0" aria-label="舒適度">
-              <div class="slider-track" id="comfort-track" aria-hidden="true"></div>
-            </div>
-            <div class="slider-row">
-              <div class="slider-head">
-                <span class="slider-label" data-i18n="r.log.sliderFeel">手感</span>
-                <span class="slider-value" id="feel-value">—</span>
-              </div>
-              <input type="range" class="slider-range" id="feel-range" min="0" max="5" step="1" value="0" aria-label="手感">
-              <div class="slider-track" id="feel-track" aria-hidden="true"></div>
-            </div>
-          </div>
+          <div class="sliders" id="sliders"></div>
 
           <p class="chips-label" data-i18n="r.log.tagsLabel">補充問題（可多選）</p>
           <div class="chips" id="chips"></div>
@@ -215,34 +198,78 @@
     let current = null;
     let duration = 1;
     const selected = new Set();
-    const sliderValues = { comfort: 0, feel: 0 };
-    const SLIDER_KEYS = ['comfort', 'feel'];
+    /* 手感维度滑块：-2 ~ +2 五档，0 为中间档；null = 未评 */
+    const SLIDER_DEFS = [
+      { key: 'firm',    label: 'r.slider.firm' },
+      { key: 'power',   label: 'r.slider.power' },
+      { key: 'control', label: 'r.slider.control' },
+      { key: 'spin',    label: 'r.slider.spin' },
+      { key: 'comfort', label: 'r.slider.comfort' },
+    ];
+    const SLIDER_LEVELS = ['-2', '-1', '0', '1', '2'];
+    // 滑块档位映射回旧反馈标签，供健康度建议与标签统计使用
+    const SLIDER_TAGS = {
+      firm:    { '-2': ['stiff'], '2': ['soft'] },
+      power:   { '-2': ['dead', 'powerLow'], '-1': ['powerLow'], '1': ['springy'], '2': ['springy', 'powerHigh'] },
+      control: { '2': ['control'] },
+      spin:    { '-2': ['spinLow'], '-1': ['spinLow'], '1': ['spinGood'], '2': ['spinHigh'] },
+      comfort: { '-2': ['shock'], '2': ['comfort'] },
+    };
+    const sliderValues = Object.fromEntries(SLIDER_DEFS.map((d) => [d.key, null]));
+    // 已由滑块覆盖的旧标签，不再单独作为补充标签出现
+    const CHIP_KEYS = FEEDBACK_KEYS.filter((k) =>
+      !['stiff', 'soft', 'dead', 'springy', 'powerLow', 'powerHigh', 'control', 'spinLow', 'spinGood', 'spinHigh', 'shock', 'comfort'].includes(k));
 
-    /* 手感滑块：0 = 未填，1–5 档；五段横线按分值点亮 */
-    function renderSlider(key) {
-      const value = sliderValues[key];
-      const range = document.getElementById(`${key}-range`);
-      const track = document.getElementById(`${key}-track`);
-      const valueEl = document.getElementById(`${key}-value`);
-      range.value = String(value);
-      valueEl.textContent = value ? String(value) : '—';
-      track.innerHTML = Array.from({ length: 5 }, (_, i) =>
-        `<span class="seg${i < value ? ' on' : ''}"></span>`).join('');
+    function sliderLevelLabel(def, v) {
+      if (v === null || v === undefined) return '—';
+      return t(`${def.label}.${v}`);
+    }
+
+    function buildSliderRows() {
+      const host = document.getElementById('sliders');
+      host.innerHTML = SLIDER_DEFS.map((def) => `
+        <div class="slider-row" data-key="${def.key}">
+          <div class="slider-head">
+            <span class="slider-label">${escapeHtml(t(def.label))}</span>
+            <span class="slider-value" id="${def.key}-value">—</span>
+          </div>
+          <input type="range" class="slider-range" id="${def.key}-range" min="-2" max="2" step="1" value="0" aria-label="">
+          <div class="slider-scale" id="${def.key}-scale" aria-hidden="true">
+            ${SLIDER_LEVELS.map((lv) => `<span data-lv="${lv}">${escapeHtml(t(`${def.label}.${lv}`))}</span>`).join('')}
+          </div>
+        </div>`).join('');
+    }
+
+    function renderSlider(def) {
+      const v = sliderValues[def.key];
+      const range = document.getElementById(`${def.key}-range`);
+      const valueEl = document.getElementById(`${def.key}-value`);
+      const scale = document.getElementById(`${def.key}-scale`);
+      range.value = v === null ? '0' : String(v);
+      valueEl.textContent = v === null ? '—' : sliderLevelLabel(def, v);
+      scale.querySelectorAll('span').forEach((sp) => {
+        sp.classList.toggle('on', v !== null && Number(sp.dataset.lv) === v);
+      });
     }
 
     function bindSliders() {
-      for (const key of SLIDER_KEYS) {
-        document.getElementById(`${key}-range`).addEventListener('input', (event) => {
-          sliderValues[key] = Number(event.target.value);
-          renderSlider(key);
+      for (const def of SLIDER_DEFS) {
+        document.getElementById(`${def.key}-range`).addEventListener('input', (event) => {
+          sliderValues[def.key] = Number(event.target.value);
+          renderSlider(def);
         });
       }
     }
 
     function buildFeedback() {
       const parts = [...selected];
-      if (sliderValues.comfort) parts.push(`comfort=${sliderValues.comfort}`);
-      if (sliderValues.feel) parts.push(`feel=${sliderValues.feel}`);
+      for (const def of SLIDER_DEFS) {
+        const v = sliderValues[def.key];
+        if (v === null) continue;
+        parts.push(`${def.key}=${v}`);
+        const tags = SLIDER_TAGS[def.key][String(v)];
+        if (tags) parts.push(...tags);
+      }
       return parts.join('|');
     }
 
@@ -265,7 +292,7 @@
 
     /* 反馈：多选按钮 */
     function renderChips() {
-      chipsEl.innerHTML = FEEDBACK_KEYS.map((key) => {
+      chipsEl.innerHTML = CHIP_KEYS.map((key) => {
         const on = selected.has(key) ? ' on' : '';
         return `<button type="button" class="chip${on}" data-key="${key}" aria-pressed="${selected.has(key)}">${escapeHtml(t(`fb.${key}`))}</button>`;
       }).join('');
@@ -289,9 +316,17 @@
         if (eq > 0) {
           const key = token.slice(0, eq);
           const val = token.slice(eq + 1);
-          if (key === 'comfort' || key === 'feel') {
-            const label = t(key === 'comfort' ? 'r.log.sliderComfort' : 'r.log.sliderFeel');
+          const def = SLIDER_DEFS.find((d) => d.key === key);
+          if (def) {
+            const n = Number(val);
+            const label = t(def.label);
+            if (n >= -2 && n <= 2) {
+              return `<span class="fb-chip">${escapeHtml(label)} ${escapeHtml(sliderLevelLabel(def, n))}</span>`;
+            }
             return `<span class="fb-chip">${escapeHtml(label)} ${escapeHtml(val)}/5</span>`;
+          }
+          if (key === 'feel') {
+            return `<span class="fb-chip">${escapeHtml(t('r.log.sliderFeel'))} ${escapeHtml(val)}/5</span>`;
           }
           return `<span class="fb-chip">${escapeHtml(token)}</span>`;
         }
@@ -400,10 +435,14 @@
     const restringBtn = document.getElementById('restring-btn');
 
     function jobLine(job) {
+      const main = lineText({ brand: job.main_brand, model: job.main_model, tension: job.main_tension });
       if (job.cross_model) {
-        return `${lineText({ brand: job.main_brand, model: job.main_model, tension: job.main_tension })} / ${lineText({ brand: job.cross_brand, model: job.cross_model, tension: job.cross_tension })}`;
+        return `${main} / ${lineText({ brand: job.cross_brand, model: job.cross_model, tension: job.cross_tension })}`;
       }
-      return lineText({ brand: job.main_brand, model: job.main_model, tension: job.main_tension });
+      if (job.cross_tension !== null && job.cross_tension !== undefined && Number(job.cross_tension) !== Number(job.main_tension)) {
+        return `${main} / ${t('meta.sameStringCross', { n: fmtTension(job.cross_tension) })}`;
+      }
+      return main;
     }
 
     function renderJobs(data) {
@@ -443,12 +482,15 @@
         tension: r.main_tension,
       });
 
-      const hasCross = Boolean(r.cross_model);
+      const hasCrossModel = Boolean(r.cross_model);
+      const hasCrossTension = r.cross_tension !== null && r.cross_tension !== undefined
+        && Number(r.cross_tension) !== Number(r.main_tension);
+      const hasCross = hasCrossModel || hasCrossTension;
       document.getElementById('dt-cross').hidden = !hasCross;
       document.getElementById('k-cross').hidden = !hasCross;
-      document.getElementById('k-cross').textContent = hasCross
+      document.getElementById('k-cross').textContent = hasCrossModel
         ? lineText({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension })
-        : '';
+        : t('meta.sameStringCross', { n: fmtTension(r.cross_tension) });
 
       // 穿线日期可能被回填，只显示日期不显示几点
       document.getElementById('k-strung').textContent = fmtDateShort(r.strung_at);
@@ -554,12 +596,10 @@
         // 回到默认状态，方便下一位客户直接用
         duration = 1;
         selected.clear();
-        sliderValues.comfort = 0;
-        sliderValues.feel = 0;
+        for (const def of SLIDER_DEFS) sliderValues[def.key] = null;
         renderDuration();
         renderChips();
-        renderSlider('comfort');
-        renderSlider('feel');
+        for (const def of SLIDER_DEFS) renderSlider(def);
 
         const refreshed = await api(`/api/rackets/${encodeURIComponent(uuid)}`);
         if (refreshed.ok) {
@@ -654,6 +694,7 @@
       const counts = {};
       (logs || []).forEach((log) => {
         String(log.feedback || '').split('|').filter(Boolean).forEach((key) => {
+          if (key.includes('=')) return; // 滑块分值片段不参与标签统计
           counts[key] = (counts[key] || 0) + 1;
         });
       });
@@ -785,9 +826,9 @@
 
     renderDuration();
     renderChips();
+    buildSliderRows();
     bindSliders();
-    renderSlider('comfort');
-    renderSlider('feel');
+    for (const def of SLIDER_DEFS) renderSlider(def);
     load();
     initRec();
     mountWhatsNew({ id: 'string-catalog', title: 'wn.catalogTitle', description: 'wn.catalogDesc', button: 'wn.catalogBtn', href: '/catalog', badge: 'wn.badge' });

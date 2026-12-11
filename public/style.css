@@ -619,6 +619,54 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
   border: 1px solid var(--line);
 }
 
+/* 手感维度滑块组 */
+.sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 16px 0 8px;
+}
+
+.slider-row { display: flex; flex-direction: column; gap: 6px; }
+
+.slider-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.slider-label { font-size: 14px; font-weight: 500; }
+
+.slider-value {
+  font-size: 13px;
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+
+.slider-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.slider-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.slider-scale span {
+  font-size: 11px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.slider-scale span.on {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 /* 归属一行 + 轻按钮 */
 .owner-row {
   display: flex;

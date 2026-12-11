@@ -379,16 +379,19 @@ function readJobFields(body, defaultStrungAt) {
   const crossBrand = cleanText(body?.cross_brand, 40);
   const crossModel = cleanText(body?.cross_model, 80);
   const crossTension = parseTension(body?.cross_tension);
-  const isHybrid = Boolean(crossModel || crossTension !== null);
+  // 不同线（子母线）：横线型号有值；同线不同磅：只给了横线磅数，品牌型号跟随主线
+  const crossDifferentLine = Boolean(crossModel);
+  const crossOwnTension = crossTension !== null;
 
   if (!mainModel) return { code: 'MAIN_STRING_REQUIRED', message: '主（竖）线型号必须填写' };
   if (mainTension === null) return { code: 'MAIN_TENSION_REQUIRED', message: '主（竖）线磅数必须填写' };
   if (!Number.isFinite(mainTension) || mainTension <= 0 || mainTension > MAX_TENSION) {
     return { code: 'MAIN_TENSION_INVALID', message: `主（竖）线磅数必须是 0-${MAX_TENSION} 之间的数字` };
   }
-  if (isHybrid) {
-    if (!crossModel) return { code: 'CROSS_STRING_REQUIRED', message: '子母线需要填写横线型号' };
+  if (crossDifferentLine) {
     if (crossTension === null) return { code: 'CROSS_TENSION_REQUIRED', message: '子母线需要填写横线磅数' };
+  }
+  if (crossOwnTension) {
     if (!Number.isFinite(crossTension) || crossTension <= 0 || crossTension > MAX_TENSION) {
       return { code: 'CROSS_TENSION_INVALID', message: `横线磅数必须是 0-${MAX_TENSION} 之间的数字` };
     }
@@ -403,9 +406,9 @@ function readJobFields(body, defaultStrungAt) {
       mainBrand,
       mainModel,
       mainTension,
-      crossBrand: isHybrid ? crossBrand : null,
-      crossModel: isHybrid ? crossModel : null,
-      crossTension: isHybrid ? crossTension : null,
+      crossBrand: crossDifferentLine ? crossBrand : null,
+      crossModel: crossDifferentLine ? crossModel : null,
+      crossTension: crossOwnTension ? crossTension : null,
     },
   };
 }

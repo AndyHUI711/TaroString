@@ -87,11 +87,19 @@
     let me = { logged_in: false, is_stringer: false };
     const whoRow = document.getElementById('who-row');
 
-    function jobLine(job) {
-      if (job.cross_model) {
-        return `${lineText({ brand: job.main_brand, model: job.main_model, tension: job.main_tension })} / ${lineText({ brand: job.cross_brand, model: job.cross_model, tension: job.cross_tension })}`;
+    function linePair(obj) {
+      const main = lineText({ brand: obj.main_brand, model: obj.main_model, tension: obj.main_tension });
+      if (obj.cross_model) {
+        return `${main} / ${lineText({ brand: obj.cross_brand, model: obj.cross_model, tension: obj.cross_tension })}`;
       }
-      return lineText({ brand: job.main_brand, model: job.main_model, tension: job.main_tension });
+      if (obj.cross_tension !== null && obj.cross_tension !== undefined && Number(obj.cross_tension) !== Number(obj.main_tension)) {
+        return `${main} / ${t('meta.sameStringCross', { n: fmtTension(obj.cross_tension) })}`;
+      }
+      return main;
+    }
+
+    function jobLine(job) {
+      return linePair(job);
     }
 
     function renderList() {
@@ -117,7 +125,7 @@
                 <strong>${escapeHtml([r.racket_brand, r.racket_model].filter(Boolean).join(' ') || r.uuid.slice(0, 8))}</strong>
                 <span class="item-side">${r.status === 'pending' ? `<span class="badge wait">${escapeHtml(t('r.pending'))}</span> ` : ''}${escapeHtml(t('list.jobCount', { n: r.job_count }))} <span class="chev" aria-hidden="true">▾</span></span>
               </div>
-              <div class="item-meta">${escapeHtml(lineText({ brand: r.main_brand, model: r.main_model, tension: r.main_tension }))}${r.cross_model ? ' / ' + escapeHtml(lineText({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension })) : ''}</div>
+              <div class="item-meta">${escapeHtml(linePair(r))}</div>
               <div class="item-meta">${escapeHtml(t('list.meta', { h: fmtHours(r.total_hours), n: r.log_count }))}${r.strung_at ? ` · ${escapeHtml(fmtDateShort(r.strung_at))}` : ''}${r.claimed ? ` · ${escapeHtml(t('list.claimed', { email: r.owner_email || '' }))}` : ''}</div>
             </summary>
             <div class="detail" data-host="${index}"></div>
