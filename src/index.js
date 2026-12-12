@@ -237,7 +237,7 @@ async function fetchTemperature(latitude, longitude) {
 const RACKET_COLUMNS = `r.id AS racket_id, r.uuid, r.racket_brand, r.racket_model,
                         r.owner_id, r.claimed_at, r.created_at,
                         j.id AS job_id, j.main_brand, j.main_model, j.main_tension,
-                        j.cross_brand, j.cross_model, j.cross_tension, j.strung_at,
+                        j.cross_brand, j.cross_model, j.cross_tension, j.pre_stretch, j.strung_at,
                         j.status, j.is_current`;
 
 const RACKET_FROM = `FROM rackets r
@@ -262,6 +262,7 @@ function mapRacketRow(row) {
     cross_brand: row.cross_brand,
     cross_model: row.cross_model,
     cross_tension: row.cross_tension === null ? null : Number(row.cross_tension),
+    pre_stretch: row.pre_stretch === null || row.pre_stretch === undefined ? 0 : Number(row.pre_stretch),
     strung_at: row.strung_at,
     status: mapStatus(row.status),
     is_current: Boolean(row.is_current),
@@ -280,6 +281,7 @@ function mapJobRow(row) {
     cross_brand: row.cross_brand,
     cross_model: row.cross_model,
     cross_tension: row.cross_tension === null ? null : Number(row.cross_tension),
+    pre_stretch: row.pre_stretch === null || row.pre_stretch === undefined ? 0 : Number(row.pre_stretch),
     strung_at: row.strung_at,
     stringer_name: row.stringer_name || null,
     is_current: Boolean(row.is_current),
@@ -317,7 +319,7 @@ async function getLogs(env, uuid) {
 async function getJobs(env, racketId) {
   const result = await env.DB.prepare(
     `SELECT sj.id, sj.main_brand, sj.main_model, sj.main_tension,
-            sj.cross_brand, sj.cross_model, sj.cross_tension,
+            sj.cross_brand, sj.cross_model, sj.cross_tension, sj.pre_stretch,
             sj.strung_at, sj.stringer_name, sj.is_current, sj.status,
             COALESCE(SUM(l.duration_hours), 0) AS total_hours,
             COUNT(l.id) AS log_count
@@ -379,6 +381,13 @@ function readJobFields(body, defaultStrungAt) {
   const crossBrand = cleanText(body?.cross_brand, 40);
   const crossModel = cleanText(body?.cross_model, 80);
   const crossTension = parseTension(body?.cross_tension);
+  const preStretchRaw = body?.pre_stretch;
+  const preStretch = preStretchRaw === undefined || preStretchRaw === null || String(preStretchRaw).trim() === ''
+    ? 0
+    : Number(preStretchRaw);
+  if (!Number.isFinite(preStretch) || preStretch < 0 || preStretch > 100) {
+    return { code: 'PRE_STRETCH_INVALID', message: '预拉伸必须是 0-100 之间的数字' };
+  }
   // 不同线（子母线）：横线型号有值；同线不同磅：只给了横线磅数，品牌型号跟随主线
   const crossDifferentLine = Boolean(crossModel);
   const crossOwnTension = crossTension !== null;
@@ -409,6 +418,7 @@ function readJobFields(body, defaultStrungAt) {
       crossBrand: crossDifferentLine ? crossBrand : null,
       crossModel: crossDifferentLine ? crossModel : null,
       crossTension: crossOwnTension ? crossTension : null,
+      preStretch,
     },
   };
 }
@@ -470,22 +480,22 @@ async function stringerOverview(request, env) {
 
   const totals = await env.DB.prepare(
     `SELECT COUNT(*) AS jobs, COUNT(DISTINCT racket_id) AS rackets
-     FROM string_jobs WHERE stringer_id = ?`,
+     FROM string_jobs WHERE stringer_id = ? AND status = 'done'`,
   ).bind(session.id).first();
   const racketBrands = await env.DB.prepare(
     `SELECT NULLIF(trim(r.racket_brand), '') AS brand, COUNT(*) AS jobs
      FROM string_jobs j JOIN rackets r ON r.id = j.racket_id
-     WHERE j.stringer_id = ?
+     WHERE j.stringer_id = ? AND j.status = 'done'
      GROUP BY NULLIF(trim(r.racket_brand), '') COLLATE NOCASE
      ORDER BY jobs DESC, brand COLLATE NOCASE`,
   ).bind(session.id).all();
   const stringBrands = await env.DB.prepare(
     `WITH job_brands AS (
        SELECT id, NULLIF(trim(main_brand), '') COLLATE NOCASE AS brand
-       FROM string_jobs WHERE stringer_id = ?
+       FROM string_jobs WHERE stringer_id = ? AND status = 'done'
        UNION
        SELECT id, NULLIF(trim(cross_brand), '') COLLATE NOCASE AS brand
-       FROM string_jobs WHERE stringer_id = ? AND cross_model IS NOT NULL
+       FROM string_jobs WHERE stringer_id = ? AND cross_model IS NOT NULL AND status = 'done'
      )
      SELECT brand, COUNT(*) AS jobs FROM job_brands
      GROUP BY brand COLLATE NOCASE ORDER BY jobs DESC, brand COLLATE NOCASE`,
@@ -494,14 +504,14 @@ async function stringerOverview(request, env) {
     `SELECT r.uuid, r.racket_brand, r.racket_model,
             j.main_brand, j.main_model, j.cross_brand, j.cross_model, j.strung_at
      FROM string_jobs j JOIN rackets r ON r.id = j.racket_id
-     WHERE j.stringer_id = ?
+     WHERE j.stringer_id = ? AND j.status = 'done'
      ORDER BY j.strung_at DESC, j.id DESC LIMIT 10`,
   ).bind(session.id).all();
 
   const monthly = await env.DB.prepare(
     `SELECT strftime('%Y-%m', strung_at) AS month, COUNT(*) AS jobs
        FROM string_jobs
-      WHERE stringer_id = ?
+      WHERE stringer_id = ? AND status = 'done'
       GROUP BY month
       ORDER BY month DESC
       LIMIT 12`,
@@ -511,7 +521,7 @@ async function stringerOverview(request, env) {
     `SELECT NULLIF(trim(r.racket_brand), '') AS brand, NULLIF(trim(r.racket_model), '') AS model,
             COUNT(*) AS jobs
        FROM string_jobs j JOIN rackets r ON r.id = j.racket_id
-      WHERE j.stringer_id = ?
+      WHERE j.stringer_id = ? AND j.status = 'done'
       GROUP BY r.id
       ORDER BY jobs DESC, brand COLLATE NOCASE
       LIMIT 8`,
@@ -769,13 +779,13 @@ async function createRacket(request, env) {
   const isCurrent = status === 'pending' ? 0 : 1;
   const inserted = await env.DB.prepare(
     `INSERT INTO string_jobs (racket_id, main_brand, main_model, main_tension,
-                              cross_brand, cross_model, cross_tension, strung_at,
+                              cross_brand, cross_model, cross_tension, pre_stretch, strung_at,
                               stringer_id, stringer_name, is_current, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING id`,
   )
     .bind(racket.id, v.mainBrand, v.mainModel, v.mainTension,
-          v.crossBrand, v.crossModel, v.crossTension, strungAt,
+          v.crossBrand, v.crossModel, v.crossTension, v.preStretch, strungAt,
           stringer.id, stringer.name, isCurrent, status, createdAt)
     .first();
 
@@ -836,13 +846,13 @@ async function createJob(request, env, uuid) {
 
   const inserted = await env.DB.prepare(
     `INSERT INTO string_jobs (racket_id, main_brand, main_model, main_tension,
-                              cross_brand, cross_model, cross_tension, strung_at,
+                              cross_brand, cross_model, cross_tension, pre_stretch, strung_at,
                               stringer_id, stringer_name, is_current, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING id`,
   )
     .bind(racket.racket_id, v.mainBrand, v.mainModel, v.mainTension,
-          v.crossBrand, v.crossModel, v.crossTension, strungAt,
+          v.crossBrand, v.crossModel, v.crossTension, v.preStretch, strungAt,
           stringer.id, stringer.name, isCurrent, status, createdAt)
     .first();
 
@@ -951,6 +961,73 @@ async function completeJob(request, env, uuid, jobId) {
   });
 }
 
+async function updatePendingJob(request, env, uuid, jobId) {
+  if (!UUID_RE.test(uuid)) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+  const jobIdNum = Number(jobId);
+  if (!Number.isInteger(jobIdNum) || jobIdNum <= 0) return fail('JOB_NOT_FOUND', 404, '穿线记录不存在');
+
+  let body;
+  try { body = await request.json(); } catch { return fail('BAD_JSON', 400, '请求体必须是 JSON'); }
+
+  const stringer = await resolveStringer(request, env, body);
+  if (!stringer) return fail('UNAUTHORIZED', 401, '请先以穿线师身份登录', { hint: 'register_stringer' });
+
+  const racket = await getRacket(env, uuid);
+  if (!racket) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+  const job = await env.DB.prepare(
+    `SELECT id, status FROM string_jobs WHERE id = ? AND racket_id = ?`,
+  ).bind(jobIdNum, racket.racket_id).first();
+  if (!job) return fail('JOB_NOT_FOUND', 404, '穿线记录不存在');
+  if (job.status !== 'pending') return fail('JOB_NOT_PENDING', 409, '只有待穿预约可以编辑');
+
+  const fields = readJobFields(body);
+  if (!fields.values) return fail(fields.code, 400, fields.message);
+  const v = fields.values;
+  await env.DB.prepare(
+    `UPDATE string_jobs
+        SET main_brand = ?, main_model = ?, main_tension = ?,
+            cross_brand = ?, cross_model = ?, cross_tension = ?, pre_stretch = ?
+      WHERE id = ?`,
+  ).bind(v.mainBrand, v.mainModel, v.mainTension, v.crossBrand, v.crossModel,
+          v.crossTension, v.preStretch, jobIdNum).run();
+
+  const racketBrand = cleanText(body?.racket_brand, 40);
+  const racketModel = cleanText(body?.racket_model, 80);
+  if (racketModel) {
+    await env.DB.prepare(`UPDATE rackets SET racket_brand = ?, racket_model = ? WHERE id = ?`)
+      .bind(racketBrand, racketModel, racket.racket_id).run();
+  }
+  return json({ ok: true, uuid, job_id: jobIdNum, status: 'pending' });
+}
+
+async function deletePendingJob(request, env, uuid, jobId) {
+  if (!UUID_RE.test(uuid)) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+  const jobIdNum = Number(jobId);
+  if (!Number.isInteger(jobIdNum) || jobIdNum <= 0) return fail('JOB_NOT_FOUND', 404, '穿线记录不存在');
+
+  let body = {};
+  try { body = await request.json(); } catch { body = {}; }
+  const stringer = await resolveStringer(request, env, body);
+  if (!stringer) return fail('UNAUTHORIZED', 401, '请先以穿线师身份登录', { hint: 'register_stringer' });
+
+  const racket = await getRacket(env, uuid);
+  if (!racket) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+  const job = await env.DB.prepare(
+    `SELECT id, status FROM string_jobs WHERE id = ? AND racket_id = ?`,
+  ).bind(jobIdNum, racket.racket_id).first();
+  if (!job) return fail('JOB_NOT_FOUND', 404, '穿线记录不存在');
+  if (job.status !== 'pending') return fail('JOB_NOT_PENDING', 409, '只有待穿预约可以删除');
+
+  await env.DB.prepare(`DELETE FROM string_jobs WHERE id = ?`).bind(jobIdNum).run();
+  const remaining = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM string_jobs WHERE racket_id = ?`,
+  ).bind(racket.racket_id).first();
+  if (!remaining || Number(remaining.n) === 0) {
+    await env.DB.prepare(`DELETE FROM rackets WHERE id = ?`).bind(racket.racket_id).run();
+  }
+  return json({ ok: true, uuid, job_id: jobIdNum, deleted: true });
+}
+
 /** 穿线师总览：所有球拍 + 每支的穿线历史 */
 async function listAllRackets(request, env) {
   let body = {};
@@ -998,7 +1075,7 @@ async function listAllRackets(request, env) {
   // 所有穿线一次取回，前端按 racket_id 分组（个人用量，几百条以内很快）
   const jobRows = await env.DB.prepare(
     `SELECT sj.racket_id, sj.id, sj.main_brand, sj.main_model, sj.main_tension,
-            sj.cross_brand, sj.cross_model, sj.cross_tension, sj.strung_at,
+            sj.cross_brand, sj.cross_model, sj.cross_tension, sj.pre_stretch, sj.strung_at,
             sj.stringer_name, sj.is_current, sj.status,
             COALESCE(SUM(l.duration_hours), 0) AS total_hours,
             COUNT(l.id) AS log_count
@@ -1399,6 +1476,15 @@ async function handleApi(request, env, url) {
   const completeMatch = path.match(/^\/api\/rackets\/([^/]+)\/jobs\/([^/]+)\/complete$/);
   if (completeMatch && method === 'POST') {
     return completeJob(request, env, decodeURIComponent(completeMatch[1]), completeMatch[2]);
+  }
+
+  const pendingJobMatch = path.match(/^\/api\/rackets\/([^/]+)\/jobs\/([^/]+)$/);
+  if (pendingJobMatch && (method === 'PUT' || method === 'DELETE')) {
+    const uuid = decodeURIComponent(pendingJobMatch[1]);
+    const jobId = pendingJobMatch[2];
+    return method === 'PUT'
+      ? updatePendingJob(request, env, uuid, jobId)
+      : deletePendingJob(request, env, uuid, jobId);
   }
 
   const match = path.match(/^\/api\/rackets\/([^/]+)(?:\/(logs|claim|jobs))?$/);

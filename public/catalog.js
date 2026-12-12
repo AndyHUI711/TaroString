@@ -116,20 +116,37 @@ function starRow(label, value) {
   </div>`;
 }
 
+function miniRadar(s) {
+  const axes = RADAR_AXES;
+  const cx = 110, cy = 100, R = 72;
+  const angles = axes.map((_, i) => -Math.PI / 2 + i * 2 * Math.PI / axes.length);
+  let grid = '';
+  for (let ring = 1; ring <= 5; ring += 1) {
+    const r = R * ring / 5;
+    grid += `<polygon points="${angles.map((a) => `${cx + r * Math.cos(a)},${cy + r * Math.sin(a)}`).join(' ')}" fill="none" stroke="var(--line)" />`;
+  }
+  let labels = '';
+  axes.forEach((axis, i) => {
+    const a = angles[i];
+    const lx = cx + (R + 18) * Math.cos(a);
+    const ly = cy + (R + 18) * Math.sin(a);
+    const anchor = Math.cos(a) > 0.3 ? 'start' : Math.cos(a) < -0.3 ? 'end' : 'middle';
+    labels += `<line x1="${cx}" y1="${cy}" x2="${cx + R * Math.cos(a)}" y2="${cy + R * Math.sin(a)}" stroke="var(--line)" />`;
+    labels += `<text x="${lx}" y="${ly}" text-anchor="${anchor}" dominant-baseline="middle" class="search-radar-label">${escapeHtml(t(axis.label))}</text>`;
+  });
+  const pts = axes.map((axis, i) => {
+    const v = Math.min(5, Math.max(0, Number(s[axis.key]) || 0));
+    const r = R * v / 5;
+    return `${cx + r * Math.cos(angles[i])},${cy + r * Math.sin(angles[i])}`;
+  }).join(' ');
+  return `<svg viewBox="0 0 220 200" class="search-radar-svg" role="img" aria-label="${escapeHtml(t('search.radar'))}">${grid}${labels}<polygon points="${pts}" fill="#9a6b3f" fill-opacity=".18" stroke="#9a6b3f" stroke-width="2" /></svg>`;
+}
+
 function brandOf(name) {
   return (name || '').split(/\s+/)[0] || '';
 }
 
 function renderString(s) {
-  const rows = [
-    starRow(t('search.comfort'), s.comfort),
-    starRow(t('search.tensionRetention'), s.tension_retention),
-    starRow(t('search.power'), s.power),
-    starRow(t('search.spin'), s.spin),
-    starRow(t('search.feel'), s.feel),
-    starRow(t('search.control'), s.control_v2),
-    starRow(t('search.overall'), s.overall),
-  ];
   const meta = [
     s.gauge ? `${t('search.gauge')} ${Number(s.gauge).toFixed(2)} mm` : '',
     s.test_lbs ? `${t('search.testLbs')} ${Number(s.test_lbs).toFixed(0)} lbs` : '',
@@ -150,7 +167,10 @@ function renderString(s) {
         ${canEdit ? `<button type="button" class="link-btn" data-edit-string="${escapeHtml(s.name)}">${escapeHtml(t('catalog.editString'))}</button>` : ''}
       </div>
       ${meta ? `<div class="search-meta">${meta}</div>` : ''}
-      <div class="search-stars">${rows.join('')}</div>
+      <button type="button" class="search-radar-toggle" aria-expanded="false">
+        <span>${escapeHtml(t('search.radar'))}</span><span aria-hidden="true">＋</span>
+      </button>
+      <div class="search-radar" hidden>${miniRadar(s)}</div>
       ${extra ? `<div class="search-extra">${extra}</div>` : ''}
       <div class="search-compare">
         <label class="cmp-check">
@@ -420,6 +440,16 @@ function renderCompare() {
   }).join('');
   compareSpec.innerHTML = `<table class="cmp-table"><thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
+
+searchList.addEventListener('click', (event) => {
+  const toggle = event.target.closest('.search-radar-toggle');
+  if (!toggle) return;
+  const chart = toggle.nextElementSibling;
+  const expanded = toggle.getAttribute('aria-expanded') === 'true';
+  toggle.setAttribute('aria-expanded', String(!expanded));
+  toggle.lastElementChild.textContent = expanded ? '＋' : '−';
+  chart.hidden = expanded;
+});
 
 searchList.addEventListener('change', (event) => {
   const box = event.target.closest('[data-cmp-name]');

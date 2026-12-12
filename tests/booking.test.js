@@ -125,3 +125,32 @@ test('hybrid keeps a separate cross brand, model and tension', async () => {
   assert.equal(row.cross_tension, 46);
   db.close();
 });
+
+test('pending rackets can have pre-stretch and be edited or deleted', async () => {
+  const db = database();
+  const created = await request(db, '/api/rackets', 'POST', {
+    ...jobBody, status: 'pending', pre_stretch: 12,
+  });
+  assert.equal(created.status, 200);
+  const row = db.prepare('SELECT pre_stretch, status FROM string_jobs WHERE id = ?').get(created.data.job_id);
+  assert.equal(row.pre_stretch, 12);
+  assert.equal(row.status, 'pending');
+
+  const edited = await request(db,
+    `/api/rackets/${created.data.uuid}/jobs/${created.data.job_id}`,
+    'PUT',
+    { ...jobBody, main_tension: 50, pre_stretch: 8, racket_model: 'EZONE 100', status: 'pending' });
+  assert.equal(edited.status, 200);
+  const updated = db.prepare('SELECT main_tension, pre_stretch FROM string_jobs WHERE id = ?').get(created.data.job_id);
+  assert.equal(updated.main_tension, 50);
+  assert.equal(updated.pre_stretch, 8);
+
+  const deleted = await request(db,
+    `/api/rackets/${created.data.uuid}/jobs/${created.data.job_id}`,
+    'DELETE',
+    { admin_token: 'desk-secret' });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.data.deleted, true);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM rackets').get().n, 0);
+  db.close();
+});

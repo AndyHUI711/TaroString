@@ -19,13 +19,14 @@ function database() {
     (1, '00000000-0000-4000-8000-000000000001', 'Yonex', 'One'),
     (2, '00000000-0000-4000-8000-000000000002', 'yonex', 'Two'),
     (3, '00000000-0000-4000-8000-000000000003', NULL, 'Three');
-    INSERT INTO string_jobs (racket_id, stringer_id, main_brand, main_model, main_tension, cross_brand, cross_model, cross_tension, strung_at) VALUES
-    (1, 1, 'Luxilon', 'A', 48, NULL, NULL, NULL, '2026-01-01'),
-    (1, 1, 'Luxilon', 'A', 48, 'luxilon', 'B', 46, '2026-01-02'),
-    (2, 1, 'Luxilon', 'A', 48, 'Yonex', 'B', 46, '2026-01-03'),
-    (3, 1, NULL, 'C', 48, NULL, NULL, NULL, '2026-01-04'),
-    (2, 2, 'Other', 'D', 48, NULL, NULL, NULL, '2026-01-05'),
-    (2, NULL, 'Legacy', 'E', 48, NULL, NULL, NULL, '2026-01-06');`);
+    INSERT INTO string_jobs (racket_id, stringer_id, main_brand, main_model, main_tension, cross_brand, cross_model, cross_tension, strung_at, status) VALUES
+    (1, 1, 'Luxilon', 'A', 48, NULL, NULL, NULL, '2026-01-01', 'done'),
+    (1, 1, 'Luxilon', 'A', 48, 'luxilon', 'B', 46, '2026-01-02', 'done'),
+    (2, 1, 'Luxilon', 'A', 48, 'Yonex', 'B', 46, '2026-01-03', 'done'),
+    (3, 1, NULL, 'C', 48, NULL, NULL, NULL, '2026-01-04', 'done'),
+    (2, 2, 'Other', 'D', 48, NULL, NULL, NULL, '2026-01-05', 'done'),
+    (2, NULL, 'Legacy', 'E', 48, NULL, NULL, NULL, '2026-01-06', 'done'),
+    (1, 1, 'Luxilon', 'Pending', 48, NULL, NULL, NULL, '2025-01-01', 'pending');`);
   return db;
 }
 

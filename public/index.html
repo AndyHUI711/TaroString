@@ -80,7 +80,13 @@
           <input type="text" id="main-string" data-i18n-ph="admin.stringPh" maxlength="80" />
           <input type="number" id="main-tension" step="0.5" min="0" max="80" placeholder="48" inputmode="decimal" />
         </div>
-        <p class="hint" data-i18n="admin.tensionHint">支援 0.5 步進。</p>
+        <div class="pair" style="margin-top:8px">
+          <span class="hint" data-i18n="admin.tensionHint">支援 0.5 步進。</span>
+          <div class="pair" style="grid-template-columns:auto 90px;align-items:center">
+            <label for="pre-stretch" data-i18n="admin.preStretch">預拉伸</label>
+            <input type="number" id="pre-stretch" step="1" min="0" max="100" value="0" inputmode="decimal" />
+          </div>
+        </div>
       </div>
 
       <label class="switch" for="cross-tension-diff">
@@ -192,6 +198,7 @@
     const pendingList = document.getElementById('pending-list');
     let me = { logged_in: false, is_stringer: false };
     let pendingMode = false;
+    let editingPending = null;
 
     const pageTitle = document.getElementById('page-title');
     const pageLead = document.getElementById('page-lead');
@@ -386,6 +393,8 @@
               <div class="item-meta">${escapeHtml(pendingLineText(r))}</div>
               <div class="btn-row">
                 <button class="btn ghost small" type="button" data-complete data-uuid="${escapeHtml(r.uuid)}" data-job="${jobId}">${escapeHtml(t('admin.complete'))}</button>
+                <button class="btn ghost small" type="button" data-edit-pending data-uuid="${escapeHtml(r.uuid)}" data-job="${jobId}">${escapeHtml(t('catalog.edit'))}</button>
+                <button class="btn ghost small" type="button" data-delete-pending data-uuid="${escapeHtml(r.uuid)}" data-job="${jobId}">${escapeHtml(t('catalog.delete'))}</button>
                 <a class="btn ghost small" href="/r/${encodeURIComponent(r.uuid)}" data-i18n="list.open">${escapeHtml(t('list.open'))}</a>
               </div>
             </div>`;
@@ -396,14 +405,72 @@
     }
 
     pendingList.addEventListener('click', async (event) => {
-      const btn = event.target.closest('[data-complete]');
-      if (!btn) return;
-      btn.disabled = true;
+      const editBtn = event.target.closest('[data-edit-pending]');
+      if (editBtn) {
+        const uuid = editBtn.dataset.uuid;
+        const jobId = editBtn.dataset.job;
+        const res = await api(`/api/rackets/${encodeURIComponent(uuid)}`);
+        if (!res.ok) return showError(msg, res.data);
+        const r = res.data.racket;
+        const job = (res.data.jobs || []).find((item) => String(item.id) === jobId);
+        if (!job) return;
+        editingPending = { uuid, jobId, model: r.racket_model };
+        pendingMode = true;
+        racketBrandField.hidden = false;
+        racketModelField.hidden = false;
+        racketBrand.set(r.racket_brand || '');
+        document.getElementById('racket-model').value = r.racket_model || '';
+        mainBrand.set(job.main_brand || '');
+        document.getElementById('main-string').value = job.main_model || '';
+        document.getElementById('main-tension').value = job.main_tension ?? '';
+        document.getElementById('pre-stretch').value = job.pre_stretch ?? 0;
+        if (job.cross_model) {
+          hybridInput.checked = true;
+          crossBrand.set(job.cross_brand || '');
+          document.getElementById('cross-string').value = job.cross_model;
+          document.getElementById('cross-tension').value = job.cross_tension ?? '';
+        } else if (job.cross_tension !== null && job.cross_tension !== undefined && Number(job.cross_tension) !== Number(job.main_tension)) {
+          diffTensionInput.checked = true;
+          document.getElementById('cross-tension').value = job.cross_tension ?? '';
+        } else {
+          hybridInput.checked = false;
+          diffTensionInput.checked = false;
+        }
+        updateCrossBlock();
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        showMessage(msg, t('admin.editPending'), 'ok');
+        return;
+      }
+
+      const deleteBtn = event.target.closest('[data-delete-pending]');
+      if (deleteBtn) {
+        if (!confirm(t('admin.confirmDeletePending'))) return;
+        deleteBtn.disabled = true;
+        const body = {};
+        if (!me.is_stringer) body.admin_token = tokenInput.value.trim();
+        const res = await api(`/api/rackets/${encodeURIComponent(deleteBtn.dataset.uuid)}/jobs/${deleteBtn.dataset.job}`, {
+          method: 'DELETE',
+          body: JSON.stringify(body),
+        });
+        if (res.ok) {
+          showMessage(msg, t('admin.pendingDeleted'), 'ok');
+          await loadPending();
+          renderRecent();
+        } else {
+          showError(msg, res.data);
+        }
+        deleteBtn.disabled = false;
+        return;
+      }
+
+      const completeBtn = event.target.closest('[data-complete]');
+      if (!completeBtn) return;
+      completeBtn.disabled = true;
       hideMessage(msg);
       try {
         const body = {};
         if (!me.is_stringer) body.admin_token = tokenInput.value.trim();
-        const res = await api(`/api/rackets/${encodeURIComponent(btn.dataset.uuid)}/jobs/${btn.dataset.job}/complete`, {
+        const res = await api(`/api/rackets/${encodeURIComponent(completeBtn.dataset.uuid)}/jobs/${completeBtn.dataset.job}/complete`, {
           method: 'POST',
           body: JSON.stringify(body),
         });
@@ -417,7 +484,7 @@
       } catch {
         showMessage(msg, t('msg.netError'));
       } finally {
-        btn.disabled = false;
+        completeBtn.disabled = false;
       }
     });
 
@@ -454,6 +521,7 @@
       mainBrand.set(r.main_brand || '');
       document.getElementById('main-string').value = r.main_model || '';
       document.getElementById('main-tension').value = r.main_tension ?? '';
+      document.getElementById('pre-stretch').value = r.pre_stretch ?? 0;
 
       if (r.cross_model) {
         // 子母线：横线是另一条线
@@ -494,6 +562,7 @@
         main_brand: mainBrand.get(),
         main_model: mainString,
         main_tension: Number(mainTension),
+        pre_stretch: Number(document.getElementById('pre-stretch').value || 0),
       };
       if (differentLine) {
         payload.cross_brand = crossBrand.get();
@@ -518,10 +587,19 @@
       btn.textContent = t('admin.submitting');
 
       try {
-        const endpoint = restringRacket
-          ? `/api/rackets/${encodeURIComponent(restringUuid)}/jobs`
-          : '/api/rackets';
-        const created = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+        let endpoint;
+        let method = 'POST';
+        if (editingPending) {
+          endpoint = `/api/rackets/${encodeURIComponent(editingPending.uuid)}/jobs/${editingPending.jobId}`;
+          method = 'PUT';
+          payload.racket_brand = racketBrand.get();
+          payload.racket_model = model || editingPending.model;
+        } else {
+          endpoint = restringRacket
+            ? `/api/rackets/${encodeURIComponent(restringUuid)}/jobs`
+            : '/api/rackets';
+        }
+        const created = await api(endpoint, { method, body: JSON.stringify(payload) });
 
         if (!created.ok) {
           if (created.status === 401 && created.data?.hint === 'register_stringer') {
@@ -534,6 +612,15 @@
         }
 
         sessionStorage.setItem(TOKEN_KEY, adminToken);
+
+        if (editingPending) {
+          showMessage(msg, t('admin.pendingUpdated'), 'ok');
+          editingPending = null;
+          pendingMode = false;
+          await loadPending();
+          renderRecent();
+          return;
+        }
 
         const modelName = restringRacket
           ? [restringRacket.racket_brand, restringRacket.racket_model].filter(Boolean).join(' ')

@@ -936,6 +936,26 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 .star-bg, .star-fg { letter-spacing: 1px; white-space: nowrap; }
 .star-bg { color: var(--line); }
 .star-fg { position: absolute; left: 0; top: 0; overflow: hidden; }
+.search-radar-toggle {
+  width: 100%;
+  margin-top: 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-soft);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 2px 2px;
+  cursor: pointer;
+  font: inherit;
+}
+.search-radar {
+  max-width: 220px;
+  margin: 4px auto 0;
+}
+.search-radar-svg { width: 100%; height: auto; }
+.search-radar-label { font-size: 8px; fill: var(--ink-soft); }
 
 /* hidden 属性优先：.notice / .stat-strip 等带 display 的类会盖掉它 */
 [hidden] { display: none !important; }

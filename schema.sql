@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS string_jobs (
   cross_brand   TEXT,
   cross_model   TEXT,
   cross_tension REAL,
+  pre_stretch   REAL NOT NULL DEFAULT 0 CHECK (typeof(pre_stretch) = 'real' OR typeof(pre_stretch) = 'integer'),
   strung_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   stringer_id   INTEGER REFERENCES users(id) ON DELETE SET NULL,
   stringer_name TEXT,                 -- 当时穿的谁（快照，账号改名不影响历史）

@@ -1,0 +1,1 @@
+ALTER TABLE string_jobs ADD COLUMN pre_stretch REAL NOT NULL DEFAULT 0;
