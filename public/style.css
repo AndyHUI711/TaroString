@@ -511,10 +511,44 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
   gap: 10px;
 }
 
+.tension-options {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.tension-options .hint {
+  margin: 0;
+}
+
+.pre-stretch-row {
+  display: grid;
+  grid-template-columns: auto 72px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.pre-stretch-row label {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.pre-stretch-row input[type="number"] {
+  width: 72px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 @media (max-width: 420px) {
   h1 { font-size: 20px; }
   .qr { width: 160px; height: 160px; }
   .pair { grid-template-columns: 1fr 82px; }
+  .tension-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pre-stretch-row {
+    justify-self: start;
+  }
 }
 
 /* 横线区块的淡入，避免切换时突兀 */
