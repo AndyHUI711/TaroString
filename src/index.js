@@ -522,8 +522,10 @@ async function stringerOverview(request, env) {
             COUNT(*) AS jobs
        FROM string_jobs j JOIN rackets r ON r.id = j.racket_id
       WHERE j.stringer_id = ? AND j.status = 'done'
-      GROUP BY r.id
-      ORDER BY jobs DESC, brand COLLATE NOCASE
+      GROUP BY lower(trim(COALESCE(r.racket_brand, ''))),
+               lower(trim(COALESCE(r.racket_model, '')))
+      ORDER BY jobs DESC, lower(trim(COALESCE(r.racket_brand, ''))) COLLATE NOCASE,
+               lower(trim(COALESCE(r.racket_model, ''))) COLLATE NOCASE
       LIMIT 8`,
   ).bind(session.id).all();
 

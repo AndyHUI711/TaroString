@@ -105,6 +105,29 @@ test('personal totals, hybrid brand counts, restrings and offset stay isolated',
   db.close();
 });
 
+test('most strung rackets merge identical names with different casing or whitespace', async () => {
+  const db = database();
+  db.exec(`INSERT INTO rackets (id, uuid, racket_brand, racket_model) VALUES
+    (4, '00000000-0000-4000-8000-000000000004', '  Yonex  ', '  EZONE 98  ');
+    INSERT INTO rackets (id, uuid, racket_brand, racket_model) VALUES
+    (5, '00000000-0000-4000-8000-000000000005', 'yonex', 'ezone 98');
+    INSERT INTO string_jobs (racket_id, stringer_id, main_brand, main_model, main_tension, strung_at, status) VALUES
+    (4, 1, 'Luxilon', 'A', 48, '2026-02-01', 'done'),
+    (5, 1, 'Luxilon', 'B', 48, '2026-02-02', 'done');`);
+
+  const res = await request(db, 'GET', undefined, await cookie(1));
+  assert.equal(res.status, 200);
+  const normalized = res.data.top_rackets.map((row) =>
+    `${row.brand || ''} ${row.model || ''}`.trim().replace(/\s+/g, ' ').toLowerCase()
+  );
+  const matches = res.data.top_rackets.filter((row, index) =>
+    normalized[index] === 'yonex ezone 98'
+  );
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].jobs, 2);
+  db.close();
+});
+
 test('overview requires an existing stringer and validates historical count', async () => {
   const db = database();
   for (const session of [undefined, await cookie(3, false), await cookie(3, true), await cookie(99)]) {
