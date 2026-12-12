@@ -152,51 +152,51 @@
         if (!list.dataset.nameUiBound) {
           list.dataset.nameUiBound = 'true';
           list.addEventListener('click', (event) => {
-          const editButton = event.target.closest('[data-edit-name]');
-          if (editButton) {
-            const uuid = editButton.dataset.editName;
-            const form = list.querySelector(`[data-name-form="${CSS.escape(uuid)}"]`);
-            if (form) {
-              form.hidden = false;
-              editButton.hidden = true;
-              form.querySelector('input').focus();
+            const editButton = event.target.closest('[data-edit-name]');
+            if (editButton) {
+              const uuid = editButton.dataset.editName;
+              const form = list.querySelector(`[data-name-form="${CSS.escape(uuid)}"]`);
+              if (form) {
+                form.hidden = false;
+                editButton.hidden = true;
+                form.querySelector('input').focus();
+              }
+              return;
             }
-            return;
-          }
-          const cancelButton = event.target.closest('[data-cancel-name]');
-          if (cancelButton) {
-            const uuid = cancelButton.dataset.cancelName;
-            const form = list.querySelector(`[data-name-form="${CSS.escape(uuid)}"]`);
-            if (form) form.hidden = true;
-            const button = list.querySelector(`[data-edit-name="${CSS.escape(uuid)}"]`);
-            if (button) button.hidden = false;
-          }
+            const cancelButton = event.target.closest('[data-cancel-name]');
+            if (cancelButton) {
+              const uuid = cancelButton.dataset.cancelName;
+              const form = list.querySelector(`[data-name-form="${CSS.escape(uuid)}"]`);
+              if (form) form.hidden = true;
+              const button = list.querySelector(`[data-edit-name="${CSS.escape(uuid)}"]`);
+              if (button) button.hidden = false;
+            }
           });
           list.addEventListener('submit', async (event) => {
-          const form = event.target.closest('[data-name-form]');
-          if (!form) return;
-          event.preventDefault();
-          const uuid = form.dataset.nameForm;
-          const input = form.querySelector('input');
-          const submit = form.querySelector('button[type="submit"]');
-          submit.disabled = true;
-          try {
-            const res = await api(`/api/rackets/${encodeURIComponent(uuid)}/custom-name`, {
-              method: 'PUT',
-              body: JSON.stringify({ custom_name: input.value.trim() }),
+            const form = event.target.closest('[data-name-form]');
+            if (!form) return;
+            event.preventDefault();
+            const uuid = form.dataset.nameForm;
+            const input = form.querySelector('input');
+            const submit = form.querySelector('button[type="submit"]');
+            submit.disabled = true;
+            try {
+              const res = await api(`/api/rackets/${encodeURIComponent(uuid)}/custom-name`, {
+                method: 'PUT',
+                body: JSON.stringify({ custom_name: input.value.trim() }),
               });
+              if (res.ok) {
+                await load();
+              } else {
+                alert((typeof window.errText === 'function') ? window.errText(res.data) : (res.data.error || 'Update failed'));
+              }
+            } catch {
+              alert(tt('msg.netError'));
+            } finally {
+              submit.disabled = false;
             }
-            if (res.ok) {
-              await load();
-            } else {
-              alert((typeof window.errText === 'function') ? window.errText(res.data) : (res.data.error || 'Update failed'));
-            }
-          } catch {
-            alert(tt('msg.netError'));
-          } finally {
-            submit.disabled = false;
-          }
-        });
+          });
+        }
       } catch (error) {
         loading.hidden = true;
         document.getElementById('error-box').hidden = false;
