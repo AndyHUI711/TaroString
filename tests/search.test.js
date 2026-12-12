@@ -8,6 +8,7 @@ import worker from '../src/index.js';
 const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
 const migration8 = readFileSync(new URL('../migrations/008_string_performance.sql', import.meta.url), 'utf8');
 const migration8Data = readFileSync(new URL('../migrations/008_string_perf_data.sql', import.meta.url), 'utf8');
+const migration11Restore = readFileSync(new URL('../migrations/011_restore_csv_ratings.sql', import.meta.url), 'utf8');
 const secret = 'search-test-session-secret-1234';
 
 function database() {
@@ -70,6 +71,35 @@ test('string_performance table is seeded and searchable', async () => {
   const res3 = await request(db, '/api/catalog/strings', 'POST', { keyword: 'zzzznotexist' });
   assert.equal(res3.status, 200);
   assert.equal(res3.data.count, 0);
+
+  db.close();
+});
+
+test('CSV restore migration restores original values and genuine missing values', () => {
+  const db = database();
+  db.prepare(`
+    UPDATE string_performance
+       SET comfort = 5, power = 5, spin = 5, control_v2 = 5, overall = 5
+     WHERE name = 'Alien Black Diamond 16'
+  `).run();
+
+  db.exec(migration11Restore);
+
+  const restored = db.prepare(`
+    SELECT comfort, power, spin, control_v2, overall
+      FROM string_performance
+     WHERE name = 'Alien Black Diamond 16'
+  `).get();
+  assert.deepEqual({ ...restored }, { comfort: 3, power: 1, spin: 2, control_v2: 3, overall: 2.4 });
+
+  const missing = db.prepare(`
+    SELECT spin, control_v2, feel
+      FROM string_performance
+     WHERE name = 'Ashaway Dynamite Soft 18'
+  `).get();
+  assert.equal(missing.spin, null);
+  assert.equal(missing.control_v2, 2);
+  assert.equal(missing.feel, null);
 
   db.close();
 });
