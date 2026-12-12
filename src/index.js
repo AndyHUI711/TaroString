@@ -235,7 +235,7 @@ async function fetchTemperature(latitude, longitude) {
 // 球拍 + 最新一条穿线（不限 is_current，这样「预约待穿」也能被取到并标注）。
 // 旧字段名保持平铺，前端不用大改。
 const RACKET_COLUMNS = `r.id AS racket_id, r.uuid, r.racket_brand, r.racket_model,
-                        r.owner_id, r.claimed_at, r.created_at,
+                        r.custom_name, r.owner_id, r.claimed_at, r.created_at,
                         j.id AS job_id, j.main_brand, j.main_model, j.main_tension,
                         j.cross_brand, j.cross_model, j.cross_tension, j.pre_stretch, j.strung_at,
                         j.status, j.is_current`;
@@ -255,6 +255,7 @@ function mapRacketRow(row) {
     uuid: row.uuid,
     racket_brand: row.racket_brand,
     racket_model: row.racket_model,
+    custom_name: row.custom_name || null,
     job_id: row.job_id,
     main_brand: row.main_brand,
     main_model: row.main_model,
@@ -1212,6 +1213,66 @@ async function claimRacket(request, env, uuid) {
   return fail('CLAIM_TAKEN', 409, '这支球拍已被认领', { claimed: true });
 }
 
+async function updateRacketCustomName(request, env, uuid) {
+  const session = await getSession(request, env);
+  if (!session) return fail('UNAUTHORIZED', 401, '请先登录');
+  if (!UUID_RE.test(uuid)) return fail('RACKET_NOT_FOUND', 404, '球拍不存在');
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail('BAD_JSON', 400, '请求体必须是 JSON');
+  }
+
+  const customName = typeof body?.custom_name === 'string'
+    ? cleanText(body.custom_name, 80)
+    : null;
+  const racket = await env.DB.prepare(
+    `SELECT id FROM rackets WHERE uuid = ? AND owner_id = ?`,
+  ).bind(uuid, session.id).first();
+  if (!racket) return fail('RACKET_NOT_OWNER', 403, '只有球拍主人可以修改自定义名称');
+
+  await env.DB.prepare(`UPDATE rackets SET custom_name = ? WHERE id = ?`)
+    .bind(customName || null, racket.id).run();
+  return json({ ok: true, uuid, custom_name: customName || null });
+}
+
+async function listRacketSuggestions(env) {
+  const brands = await env.DB.prepare(
+    `SELECT NULLIF(trim(racket_brand), '') AS name
+       FROM rackets
+      WHERE NULLIF(trim(racket_brand), '') IS NOT NULL
+      GROUP BY lower(trim(racket_brand))
+      ORDER BY lower(trim(racket_brand)) COLLATE NOCASE`,
+  ).all();
+  const models = await env.DB.prepare(
+    `SELECT NULLIF(
+              trim(
+                CASE
+                  WHEN NULLIF(trim(racket_brand), '') IS NULL THEN trim(racket_model)
+                  ELSE trim(racket_brand) || ' ' || trim(racket_model)
+                END
+              ), '') AS name
+       FROM rackets
+      WHERE NULLIF(trim(racket_model), '') IS NOT NULL
+      GROUP BY lower(
+        trim(
+          CASE
+            WHEN NULLIF(trim(racket_brand), '') IS NULL THEN trim(racket_model)
+            ELSE trim(racket_brand) || ' ' || trim(racket_model)
+          END
+        )
+      )
+      ORDER BY lower(trim(racket_brand) || ' ' || trim(racket_model)) COLLATE NOCASE
+      LIMIT 500`,
+  ).all();
+  return json({
+    brands: (brands.results || []).map((row) => row.name),
+    models: (models.results || []).map((row) => row.name),
+  });
+}
+
 async function listMyRackets(request, env) {
   const session = await getSession(request, env);
   if (!session) return fail('UNAUTHORIZED', 401, '请先登录');
@@ -1468,6 +1529,7 @@ async function handleApi(request, env, url) {
   if (path === '/api/rackets' && method === 'POST') return createRacket(request, env);
   if (path === '/api/rackets/lookup' && method === 'POST') return lookupRackets(request, env);
   if (path === '/api/rackets/list' && method === 'POST') return listAllRackets(request, env);
+  if (path === '/api/rackets/suggestions' && method === 'GET') return listRacketSuggestions(env);
 
   if (path === '/api/auth/register' && method === 'POST') return register(request, env, url);
   if (path === '/api/auth/login' && method === 'POST') return login(request, env, url);
@@ -1487,6 +1549,11 @@ async function handleApi(request, env, url) {
     return method === 'PUT'
       ? updatePendingJob(request, env, uuid, jobId)
       : deletePendingJob(request, env, uuid, jobId);
+  }
+
+  const customNameMatch = path.match(/^\/api\/rackets\/([^/]+)\/custom-name$/);
+  if (customNameMatch && method === 'PUT') {
+    return updateRacketCustomName(request, env, decodeURIComponent(customNameMatch[1]));
   }
 
   const match = path.match(/^\/api\/rackets\/([^/]+)(?:\/(logs|claim|jobs))?$/);

@@ -388,6 +388,17 @@ input[type="number"] { -webkit-appearance: none; appearance: textfield; }
 .item-title strong { font-size: 15px; }
 .item-meta { font-size: 13px; color: var(--ink-soft); margin-top: 3px; }
 .item-side { font-size: 13px; color: var(--accent-dark); white-space: nowrap; }
+.racket-item-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.racket-name-edit { margin-top: 8px; }
+.racket-name-form {
+  margin-top: 10px;
+  max-width: 360px;
+}
+.racket-name-form .btn-row { margin-top: 8px; }
 
 .seg {
   display: flex;

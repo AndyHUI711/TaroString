@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
+import { SignJWT } from 'jose';
 import worker from '../src/index.js';
 
 const schema = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8');
@@ -27,13 +28,22 @@ function binding(db) {
   };
 }
 
-async function request(db, path, method = 'GET', body) {
+async function request(db, path, method = 'GET', body, session) {
   const headers = {};
   if (body !== undefined) headers['content-type'] = 'application/json';
+  if (session) headers.cookie = session;
   const response = await worker.fetch(new Request(`https://example.test${path}`, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body),
   }), { DB: binding(db), SESSION_SECRET: secret, ADMIN_TOKEN: 'desk-secret' });
   return { status: response.status, data: await response.json() };
+}
+
+async function ownerCookie(id = 1) {
+  const token = await new SignJWT({ uid: id, email: `owner${id}@example.com`, stringer: false })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setExpirationTime('1h')
+    .sign(new TextEncoder().encode(secret));
+  return `session=${token}`;
 }
 
 const jobBody = {
@@ -41,6 +51,32 @@ const jobBody = {
   racket_brand: 'Yonex', racket_model: 'EZONE 98',
   main_brand: 'Luxilon', main_model: 'ALU Power', main_tension: 48,
 };
+
+test('rackets expose suggestions and owners can set a custom name', async () => {
+  const db = database();
+  db.exec(`INSERT INTO users (id, email, password_hash) VALUES (1, 'owner@example.com', 'x');
+    INSERT INTO rackets (uuid, racket_brand, racket_model, owner_id)
+    VALUES ('00000000-0000-4000-8000-000000000010', 'Yonex', 'EZONE 98', 1);`);
+
+  const suggestions = await request(db, '/api/rackets/suggestions');
+  assert.equal(suggestions.status, 200);
+  assert.ok(suggestions.data.brands.includes('Yonex'));
+  assert.ok(suggestions.data.models.includes('Yonex EZONE 98'));
+
+  const session = await ownerCookie(1);
+  const updated = await request(db,
+    '/api/rackets/00000000-0000-4000-8000-000000000010/custom-name',
+    'PUT',
+    { custom_name: 'Main racket' },
+    session);
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.custom_name, 'Main racket');
+  assert.equal(db.prepare(
+    'SELECT custom_name FROM rackets WHERE uuid = ?',
+  ).get('00000000-0000-4000-8000-000000000010').custom_name, 'Main racket');
+
+  db.close();
+});
 
 test('a booking starts pending, does not claim current, and cannot log usage', async () => {
   const db = database();

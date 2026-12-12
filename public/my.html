@@ -118,23 +118,85 @@
         document.getElementById('list-card').hidden = false;
         document.getElementById('list').innerHTML = rackets.map((r) => {
           const title = [r.racket_brand, r.racket_model].filter(Boolean).join(' ');
+          const displayTitle = r.custom_name || title;
           const stringText = r.cross_model
             ? tt('meta.mainCross', {
                 main: lineSafe({ brand: r.main_brand, model: r.main_model, tension: r.main_tension }),
                 cross: lineSafe({ brand: r.cross_brand, model: r.cross_model, tension: r.cross_tension }),
               })
             : lineSafe({ brand: r.main_brand, model: r.main_model, tension: r.main_tension });
-          const meta = `${stringText} · ${tt('unit.logs', { n: r.log_count })} · ${fmtDateSafe(r.strung_at)}`;
+          const officialName = r.custom_name ? ` · ${title}` : '';
+          const meta = `${stringText} · ${tt('unit.logs', { n: r.log_count })} · ${fmtDateSafe(r.strung_at)}${officialName}`;
 
           return `
-            <a class="item" href="/r/${r.uuid}">
-              <div class="item-title">
-                <strong>${escSafe(title)}</strong>
-                <span class="item-side">${fmtHoursSafe(r.total_hours)}</span>
-              </div>
-              <div class="item-meta">${escSafe(meta)}</div>
-            </a>`;
+            <div class="item racket-item">
+              <a class="racket-item-link" href="/r/${escSafe(r.uuid)}">
+                <div class="item-title">
+                  <strong>${escSafe(displayTitle)}</strong>
+                  <span class="item-side">${fmtHoursSafe(r.total_hours)}</span>
+                </div>
+                <div class="item-meta">${escSafe(meta)}</div>
+              </a>
+              <button type="button" class="link-btn racket-name-edit" data-edit-name="${escSafe(r.uuid)}">${escSafe(tt('my.editName'))}</button>
+              <form class="racket-name-form" data-name-form="${escSafe(r.uuid)}" hidden>
+                <label for="name-${escSafe(r.uuid)}">${escSafe(tt('my.customName'))}</label>
+                <input type="text" id="name-${escSafe(r.uuid)}" maxlength="80" value="${escSafe(r.custom_name || '')}" data-i18n-ph="my.customNamePh" />
+                <div class="btn-row">
+                  <button type="submit" class="btn small">${escSafe(tt('my.saveName'))}</button>
+                  <button type="button" class="btn ghost small" data-cancel-name="${escSafe(r.uuid)}">${escSafe(tt('my.cancelName'))}</button>
+                </div>
+              </form>
+            </div>`;
         }).join('');
+        const list = document.getElementById('list');
+        if (!list.dataset.nameUiBound) {
+          list.dataset.nameUiBound = 'true';
+          list.addEventListener('click', (event) => {
+          const editButton = event.target.closest('[data-edit-name]');
+          if (editButton) {
+            const uuid = editButton.dataset.editName;
+            const form = list.querySelector(`[data-name-form="${CSS.escape(uuid)}"]`);
+            if (form) {
+              form.hidden = false;
+              editButton.hidden = true;
+              form.querySelector('input').focus();
+            }
+            return;
+          }
+          const cancelButton = event.target.closest('[data-cancel-name]');
+          if (cancelButton) {
+            const uuid = cancelButton.dataset.cancelName;
+            const form = list.querySelector(`[data-name-form="${CSS.escape(uuid)}"]`);
+            if (form) form.hidden = true;
+            const button = list.querySelector(`[data-edit-name="${CSS.escape(uuid)}"]`);
+            if (button) button.hidden = false;
+          }
+          });
+          list.addEventListener('submit', async (event) => {
+          const form = event.target.closest('[data-name-form]');
+          if (!form) return;
+          event.preventDefault();
+          const uuid = form.dataset.nameForm;
+          const input = form.querySelector('input');
+          const submit = form.querySelector('button[type="submit"]');
+          submit.disabled = true;
+          try {
+            const res = await api(`/api/rackets/${encodeURIComponent(uuid)}/custom-name`, {
+              method: 'PUT',
+              body: JSON.stringify({ custom_name: input.value.trim() }),
+              });
+            }
+            if (res.ok) {
+              await load();
+            } else {
+              alert((typeof window.errText === 'function') ? window.errText(res.data) : (res.data.error || 'Update failed'));
+            }
+          } catch {
+            alert(tt('msg.netError'));
+          } finally {
+            submit.disabled = false;
+          }
+        });
       } catch (error) {
         loading.hidden = true;
         document.getElementById('error-box').hidden = false;

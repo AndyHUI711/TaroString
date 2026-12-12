@@ -233,6 +233,7 @@
 
     attachDatalist('main-string', 'string-models', []);
     attachDatalist('cross-string', 'string-models', []);
+    attachDatalist('racket-model', 'racket-models', []);
 
     /**
      * 线库整条名字首词是品牌（如 "Wilson ALU Power 1.25"）。
@@ -278,11 +279,25 @@
     document.getElementById('cross-string').addEventListener('change', () =>
       splitStringChoice(document.getElementById('cross-string'), crossBrand));
 
+    document.getElementById('racket-model').addEventListener('change', () => {
+      const input = document.getElementById('racket-model');
+      const raw = input.value.trim();
+      const list = document.getElementById('racket-models');
+      const suggestion = list && [...list.options].find((option) => option.value === raw);
+      if (!suggestion) return;
+      const parts = raw.split(/\s+/);
+      if (parts.length < 2) return;
+      const brand = parts.shift();
+      racketBrand.set(brand);
+      input.value = parts.join(' ');
+    });
+
     async function loadCatalog() {
       try {
-        const [catRes, stringsRes] = await Promise.all([
+        const [catRes, stringsRes, racketRes] = await Promise.all([
           api('/api/catalog'),
           api('/api/catalog/strings', { method: 'POST', body: JSON.stringify({ keyword: '', limit: 2000 }) }),
+          api('/api/rackets/suggestions'),
         ]);
         if (catRes.ok) {
           racketBrand.setBrands(catRes.data.brands.filter((brand) => brand.kind === 'racket').map((brand) => brand.name));
@@ -295,6 +310,14 @@
           : [];
         attachDatalist('main-string', 'string-models', models);
         attachDatalist('cross-string', 'string-models', models);
+        const racketModels = racketRes.ok
+          ? [...new Set((racketRes.data.models || []).map((model) => {
+              const brand = racketRes.data.brands.find((item) =>
+                model.toLowerCase().startsWith(item.toLowerCase() + ' '));
+              return brand ? model : model;
+            }))].sort((a, b) => a.localeCompare(b))
+          : [];
+        attachDatalist('racket-model', 'racket-models', racketModels);
       } catch {
         showMessage(document.getElementById('catalog-msg'), t('msg.netError'));
       }
